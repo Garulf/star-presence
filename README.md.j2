@@ -8,9 +8,9 @@ Show your Star Citizen ship and location on your Discord profile. Star Presence 
 ## Get started
 
 1. Extract the archive for your operating system. If building from source, install Rust with Cargo from <https://rustup.rs/> and run `cargo build --release --locked` from the project directory. The build needs no separate protobuf installation.
-2. Close the game and enable telemetry in your PTU channel. Add the line below to `StarCitizen/PTU/user.cfg`, creating the file if necessary. With Wine or Proton, use the PTU folder inside the game's prefix. Restart Star Citizen and enter the universe.
+2. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking**. Turn on **Game Telemetry** and copy the **Game Telemetry Passphrase**. Keep access local. You can also enable telemetry with the line below in `StarCitizen/PTU/user.cfg` (inside the game's prefix on Wine or Proton). Enter the universe.
 3. Open Discord desktop and enable activity sharing. Create a Discord application at <https://discord.com/developers/applications> and copy the **Application ID** from General Information. The application name supplies the title on Discord. You only need the numeric ID. Keep tokens and client secrets private.
-4. Launch the program and choose **Set up Discord**. Review the layout and privacy choices before saving. Keep the program running while you play.
+4. Launch the program and choose **Game & Discord**. Paste the passphrase for this session and the Application ID. Review the layout and privacy choices before saving. Keep the program running while you play. The app keeps the passphrase in memory and sends it only to the local telemetry service. Paste it again after starting the app or regenerating the passphrase. Older builds without a passphrase can leave it blank.
 
 ```ini
 server.game.telemetry.enabled = 1
@@ -38,7 +38,9 @@ Run the Linux binary and Discord as the same desktop user, outside the Wine or P
 The first run opens settings when an Application ID is missing. You can reopen the settings URL printed in the terminal while the app is running. Press Ctrl+C to stop and clear the activity.
 
 - Drag fields to either of the two Discord lines. You can also select a line and click a field. Drag pills to reorder, use the arrow keys on a focused pill, or use its remove button. Search by name, group or API path.
-- The default **Ship** pill shows the vehicle class and role, or on-foot and EVA status. **Location** shows the game's location hierarchy, falling back to jurisdiction. Unavailable values and empty lines drop out. Discord text is limited to 128 characters per line.
+- The default **Ship** pill shows the vehicle class and role, or on-foot and EVA status. **Location** shows the game's location hierarchy. Unavailable values and empty lines drop out. Discord text is limited to 128 characters per line.
+- Use **Location detail** to choose how much of the path to show. For `Stanton / Crusader / Orison`, **System only** shows `Stanton`, **First two levels** shows `Stanton / Crusader`, and **Nearest place only** shows `Orison`. You can also show three levels, the jurisdiction alone, or a custom label. **Full path** is the default and falls back to jurisdiction when the path is empty.
+- Limits also apply to raw location names and IDs. A custom label replaces the Location pill and suppresses raw place and jurisdiction names and IDs. **Redact** and **Hide** take priority over location detail. Separately chosen fields such as quantum destination can still reveal where you are headed.
 - **Show** displays a value, **Redact** substitutes “Ship redacted” or “Location redacted”, and **Hide** omits it. These controls also cover vehicle name, class, type, manufacturer, seat name, location details and quantum destination. They do not filter other data you choose to add, such as player name, contract text, weapon names or shard ID. Check your preview before sharing.
 - **Save changes** applies the layout and privacy settings to the running app. **Reset layout** restores the two default pills and keeps your privacy choices. Hiding or removing all visible fields clears your activity.
 - Settings are stored in `%APPDATA%\star-presence\settings.json` on Windows or `$XDG_CONFIG_HOME/star-presence/settings.json` on Linux (normally `~/.config/star-presence/settings.json`). The page uses a new loopback URL each time the app starts. Keep this URL private.
@@ -62,7 +64,7 @@ If Discord restarts, the app reconnects. Changes are combined into at most one n
 
 Run `cargo test --locked`, `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`. On Linux, run `uv run tests/bridge.py target/release/star-presence` after building. It starts a local test stream and a simulated Discord client with isolated settings.
 
-The field picker follows the read-only schema in `proto/telemetry.proto`. The current snapshot covers 179 individual fields plus the Ship and Location shortcuts. See the community PTU 5.0.205.26720 schema at <https://github.com/Moonded/Star-Citizen-Telemetry-Proto-Files/blob/main/proto/sc_telemetry_5.0.205.26720.proto>, the field reference at <https://gameglass.gg/games/star-citizen/data> and Discord's activity layout at <https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence>.
+The field picker follows the read-only schema in `proto/telemetry.proto`. The current snapshot covers 179 individual fields plus the Ship and Location shortcuts. CIG documents authentication at <https://github.com/cig-oss/starcitizen-sdk/blob/main/docs/telemetry-service.md#passphrase> and shows how StarDeck reads the first and last places at <https://github.com/cig-oss/sc-stardeck-plugin/blob/main/crates/sc-field-catalog/src/extract.rs#L74-L101>. Discord describes the activity layout at <https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence>.
 {% endblock %}
 {% block contributing %}{% endblock %}
 {% block license %}{% endblock %}

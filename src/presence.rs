@@ -4,7 +4,7 @@ use crate::telemetry::{
 
 use crate::{
     fields,
-    settings::{Settings, Visibility},
+    settings::{LocationDetail, Settings, Visibility},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -31,7 +31,7 @@ impl Presence {
         let mut values = if ids.is_empty() {
             Default::default()
         } else {
-            fields::values(frame, &ids)
+            fields::values(frame, &ids, settings.location_detail)
         };
         let actor = frame.actor.as_ref().and_then(|frame| frame.state.as_ref());
         let mut redacted = std::collections::HashSet::new();
@@ -41,7 +41,7 @@ impl Presence {
                 .filter_map(|id| {
                     let value = match id.as_str() {
                         "ship" => ship(frame, actor),
-                        "location" => actor?.location.as_ref().and_then(location_label),
+                        "location" => location_label(actor?.location.as_ref(), settings),
                         _ => values.remove(id).and_then(|v| label(&v)),
                     }?;
                     let (visibility, placeholder) = match fields::privacy_group(id) {
@@ -106,18 +106,31 @@ fn ship_model(vehicle: &VehicleState) -> Option<String> {
     label(&model.replace('_', " "))
 }
 
-fn location_label(location: &Location) -> Option<String> {
-    let mut names: Vec<_> = location.hierarchy.iter().filter_map(place_name).collect();
+fn location_label(location: Option<&Location>, settings: &Settings) -> Option<String> {
+    let detail = settings.location_detail;
+    if detail == LocationDetail::Custom {
+        return label(&settings.location_text);
+    }
+    let location = location?;
+    let mut names: Vec<_> = detail
+        .levels(&location.hierarchy)
+        .iter()
+        .filter_map(place_name)
+        .collect();
     names.dedup();
-    if names.is_empty() {
-        location.jurisdiction.as_ref().and_then(place_name)
-    } else {
-        Some(names.join(" / "))
+    if !names.is_empty() {
+        return Some(names.join(" / "));
+    }
+    match detail {
+        LocationDetail::Full | LocationDetail::Jurisdiction => {
+            location.jurisdiction.as_ref().and_then(place_name)
+        }
+        _ => None,
     }
 }
 
 fn place_name(place: &LocationName) -> Option<String> {
-    label(&place.display_name).or_else(|| label(&place.id.replace('_', " ")))
+    label(&place.display_name)
 }
 
 fn discord_text(mut text: String) -> String {
@@ -227,6 +240,100 @@ mod tests {
             presence.state.as_deref(),
             Some("Stanton / Hurston / Lorville")
         );
+    }
+
+    #[test]
+    fn selects_location_detail_before_formatting_or_discarding_blanks() {
+        let mut place = Location {
+            hierarchy: ["Stanton", "Crusader", "Daymar", "Shubin"]
+                .map(location)
+                .into(),
+            jurisdiction: Some(location("UEE")),
+            ..Default::default()
+        };
+        for (detail, expected) in [
+            (LocationDetail::Full, "Stanton / Crusader / Daymar / Shubin"),
+            (LocationDetail::First, "Stanton"),
+            (LocationDetail::FirstTwo, "Stanton / Crusader"),
+            (LocationDetail::FirstThree, "Stanton / Crusader / Daymar"),
+            (LocationDetail::Last, "Shubin"),
+            (LocationDetail::Jurisdiction, "UEE"),
+        ] {
+            let settings = Settings {
+                location_detail: detail,
+                ..Default::default()
+            };
+            assert_eq!(
+                location_label(Some(&place), &settings).as_deref(),
+                Some(expected)
+            );
+        }
+        let mut settings = Settings {
+            location_detail: LocationDetail::First,
+            ..Default::default()
+        };
+        place.hierarchy[0] = location(" ");
+        place.hierarchy[0].id = "internal_record_name".into();
+        assert_eq!(location_label(Some(&place), &settings), None);
+        place.hierarchy.clear();
+        settings.location_detail = LocationDetail::Last;
+        assert_eq!(location_label(Some(&place), &settings), None);
+        place.hierarchy.push(location("Pyro"));
+        settings.location_detail = LocationDetail::FirstThree;
+        assert_eq!(
+            location_label(Some(&place), &settings).as_deref(),
+            Some("Pyro")
+        );
+        place.jurisdiction = None;
+        settings.location_detail = LocationDetail::Jurisdiction;
+        assert_eq!(location_label(Some(&place), &settings), None);
+    }
+
+    #[test]
+    fn location_detail_restricts_raw_pills_and_respects_privacy() {
+        let frame = player(ActorState {
+            location: Some(Location {
+                hierarchy: ["Stanton", "Crusader", "Orison"]
+                    .map(|name| LocationName {
+                        id: name.to_lowercase(),
+                        display_name: name.into(),
+                    })
+                    .into(),
+                jurisdiction: Some(location("UEE")),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let mut settings = Settings {
+            location_detail: LocationDetail::First,
+            lines: [
+                vec!["location".into()],
+                vec![
+                    "actor.state.location.hierarchy.display_name".into(),
+                    "actor.state.location.hierarchy.id".into(),
+                ],
+            ],
+            ..Default::default()
+        };
+        let view = Presence::from_frame(&frame, &settings).unwrap();
+        assert_eq!(view.details, "Stanton");
+        assert_eq!(
+            view.state.as_deref(),
+            Some("Location names Stanton · Location IDs stanton")
+        );
+        settings.location_detail = LocationDetail::Custom;
+        settings.location_text = " On  patrol ".into();
+        settings.lines[1].push("actor.state.location.jurisdiction.display_name".into());
+        let view = Presence::from_frame(&frame, &settings).unwrap();
+        assert_eq!(view.details, "On patrol");
+        assert_eq!(view.state, None);
+        settings.location_visibility = Visibility::Redact;
+        assert_eq!(
+            Presence::from_frame(&frame, &settings).unwrap().details,
+            "Location redacted"
+        );
+        settings.location_visibility = Visibility::Hide;
+        assert!(Presence::from_frame(&frame, &settings).is_none());
     }
 
     #[test]

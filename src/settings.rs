@@ -20,6 +20,32 @@ pub enum Visibility {
     Hide,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationDetail {
+    #[default]
+    Full,
+    First,
+    FirstTwo,
+    FirstThree,
+    Last,
+    Jurisdiction,
+    Custom,
+}
+
+impl LocationDetail {
+    pub fn levels<T>(self, path: &[T]) -> &[T] {
+        match self {
+            Self::Full => path,
+            Self::First => &path[..path.len().min(1)],
+            Self::FirstTwo => &path[..path.len().min(2)],
+            Self::FirstThree => &path[..path.len().min(3)],
+            Self::Last => &path[path.len().saturating_sub(1)..],
+            Self::Jurisdiction | Self::Custom => &[],
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -29,6 +55,10 @@ pub struct Settings {
     pub ship_visibility: Visibility,
     #[serde(default)]
     pub location_visibility: Visibility,
+    #[serde(default)]
+    pub location_detail: LocationDetail,
+    #[serde(default)]
+    pub location_text: String,
 }
 
 impl Default for Settings {
@@ -38,6 +68,8 @@ impl Default for Settings {
             lines: [vec!["ship".into()], vec!["location".into()]],
             ship_visibility: Visibility::Show,
             location_visibility: Visibility::Show,
+            location_detail: LocationDetail::Full,
+            location_text: String::new(),
         }
     }
 }
@@ -63,6 +95,19 @@ impl Settings {
             LazyLock::new(|| fields::catalog().into_iter().map(|f| f.id).collect());
         if let Some(id) = &self.app_id {
             application_id(id).map_err(anyhow::Error::msg)?;
+        }
+        ensure!(
+            self.location_text.chars().count() <= 128
+                && !self.location_text.contains(char::is_control),
+            "Use one line of up to 128 characters for the location label."
+        );
+        if self.location_detail == LocationDetail::Custom
+            && self.location_visibility == Visibility::Show
+        {
+            ensure!(
+                self.location_text.trim().chars().count() >= 2,
+                "Enter at least two characters for the location label."
+            );
         }
         let mut selected = HashSet::new();
         for id in self.lines.iter().flatten() {
@@ -96,6 +141,24 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_layouts_default_to_full_location_and_custom_labels_persist() {
+        let mut settings: Settings = serde_json::from_str(
+            r#"{"lines":[["location"],["ship"]],"location_visibility":"show"}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.location_detail, LocationDetail::Full);
+        settings.location_detail = LocationDetail::Custom;
+        assert!(settings.validate().is_err());
+        settings.location_text = "x".repeat(129);
+        assert!(settings.validate().is_err());
+        settings.location_text = "Near home".into();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap(), settings);
+    }
 
     #[test]
     fn rejects_invalid_ids_duplicates_and_unknown_fields() {

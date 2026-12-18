@@ -49,11 +49,16 @@ p,small,.text{color:var(--muted)}
 .drop.over{box-shadow:0 0 0 3px #d7d2ff}
 .add{color:#787d98;border:1px dashed #c8cada;width:30px;height:30px;border-radius:50%;margin-left:2px}
 .add:hover{background:#fff}
-.privacy{border-top:1px solid #ebecf3;margin-top:18px;padding-top:16px;gap:18px;flex-wrap:wrap}
-.privacy>span,.privacy label{display:flex;align-items:center;gap:6px;font-weight:550;font-size:13px}
+.privacy{border-top:1px solid #ebecf3;margin-top:16px;padding-top:14px;gap:18px;flex-wrap:wrap}
+.privacy>span,.privacy label,.detail label{display:flex;align-items:center;gap:6px;font-weight:550;font-size:13px}
 .privacy>span{color:var(--muted);margin-right:auto}
-.privacy select{font-size:12px;font-weight:550;background:#fff;border:1px solid var(--border);border-radius:7px;padding:5px 6px}
+.editor select{font-size:12px;font-weight:550;background:#fff;border:1px solid var(--border);border-radius:7px;padding:5px 6px}
 .privacy select.private{background:var(--pale);border-color:#cbc6fd;color:#4539bd}
+.detail{margin-top:12px}
+.detail label{color:var(--muted)}
+.detail select{color:var(--ink);min-width:166px}
+.detail select:disabled{color:var(--muted);background:#f6f7fb;cursor:default}
+.detail input{margin:9px 0 0;font-size:13px}
 .preview{background:linear-gradient(117deg,#171a32 15%,#242447 70%,#3d3471);color:white;border-radius:16px;position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;min-height:215px;padding:22px 23px}
 .sky{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 .preview .row{color:#eeeefe}
@@ -165,6 +170,21 @@ a{color:var(--accent)}
         <label>Ship <select id="ship_visibility"><option value="show">Show</option><option value="redact">Redact</option><option value="hide">Hide</option></select></label>
         <label>Location <select id="location_visibility"><option value="show">Show</option><option value="redact">Redact</option><option value="hide">Hide</option></select></label>
       </div>
+      <div class="detail">
+        <div class="row">
+          <label for="location_detail"><svg><use href="#location"/></svg>Location detail</label>
+          <select id="location_detail">
+            <option value="full">Full path</option>
+            <option value="first">System only</option>
+            <option value="first_two">First two levels</option>
+            <option value="first_three">First three levels</option>
+            <option value="last">Nearest place only</option>
+            <option value="jurisdiction">Jurisdiction only</option>
+            <option value="custom">Custom label</option>
+          </select>
+        </div>
+        <input id="location_text" aria-label="Custom location label" placeholder="Enter a label, e.g. On patrol" maxlength="128" hidden>
+      </div>
     </section>
     <section class="preview" aria-label="Discord preview">
       <canvas class="sky" aria-hidden="true"></canvas>
@@ -201,7 +221,7 @@ a{color:var(--accent)}
 <script>
 const $ = id => document.getElementById(id);
 const rows = [...document.querySelectorAll('.line')];
-const privacy = [...document.querySelectorAll('select')];
+const privacy = [...document.querySelectorAll('.privacy select')];
 let config, saved, catalog, byId, active = 0, tab = 'Popular', drag, revision = 0, timer;
 const categories = {
   Popular: [], Ship: ['vehicle'], Pilot: ['actor'], Weapons: ['weapons','turret'],
@@ -366,12 +386,21 @@ function render() {
     el.value = config[el.id];
     el.classList.toggle('private', el.value !== 'show');
   }
+  $('location_detail').value = config.location_detail;
+  $('location_detail').disabled = config.location_visibility !== 'show';
+  $('location_text').hidden = config.location_detail !== 'custom' || $('location_detail').disabled;
+  $('location_text').value = config.location_text;
   $('save').disabled = false;
   renderFields();
   preview();
 }
 function example() {
   const redacted = new Set();
+  const path = examples.Location.split(' / ');
+  const levels = {
+    full:path, first:path.slice(0,1), first_two:path.slice(0,2), first_three:path.slice(0,3),
+    last:path.slice(-1), jurisdiction:[], custom:[]
+  }[config.location_detail];
   return config.lines.map(line => line.map(id => {
     const field = byId.get(id);
     const kind = field.privacy;
@@ -381,6 +410,14 @@ function example() {
       redacted.add(kind);
       return kind === 'ship' ? 'Ship redacted' : 'Location redacted';
     }
+    if (id === 'location') {
+      if (config.location_detail === 'custom') return config.location_text.trim().replace(/\s+/g, ' ');
+      return config.location_detail === 'jurisdiction' ? 'UEE' : levels.join(' / ');
+    }
+    if (id.startsWith('actor.state.location.hierarchy.')) {
+      return levels.length ? field.label + ' ' + levels.join(', ') : '';
+    }
+    if (id.startsWith('actor.state.location.jurisdiction.') && config.location_detail === 'custom') return '';
     return examples[field.label] || field.label;
   }).filter(Boolean).join(' · ')).filter(Boolean);
 }
@@ -393,24 +430,34 @@ async function request(route, data, method='POST') {
 }
 async function preview() {
   const serial = ++revision;
+  const text = $('location_text');
+  text.setCustomValidity(!text.hidden && Array.from(text.value.trim()).length < 2 ?
+    'Enter at least two characters for the location label.' : '');
+  if (!text.validity.valid) {
+    $('details').textContent = $('state').textContent = '';
+    $('caption').textContent = text.validationMessage;
+    return;
+  }
   try {
-    const live = await request('preview', {...config, app_id:null});
+    const {live, activity} = await request('preview', {...config, app_id:null});
     if (serial !== revision) return;
-    const lines = live ? [live.details, live.state] : example();
+    const lines = live ? [activity?.details, activity?.state].filter(Boolean) : example();
     const sample = lines.map(line => Array.from(line || '').slice(0,128).join(''));
     $('details').textContent = sample[0] || 'No activity to share';
     $('state').textContent = sample[1] || '';
     $('source').textContent = live ? 'Live' : 'Example';
     $('source').classList.toggle('live', !!live);
-    $('caption').textContent = !lines.length ? 'All selected fields are hidden' :
+    $('caption').textContent = !lines.length ? 'No visible fields available' :
       live ? 'Using local game data' : 'Sample values until telemetry is available';
   } catch {
+    if (serial !== revision) return;
     $('caption').textContent = 'Preview unavailable. Check that Star Presence is running.';
     $('details').textContent = $('state').textContent = '';
     $('source').textContent = 'Offline';
   }
 }
 async function save(next) {
+  if (!$('location_text').reportValidity()) return false;
   try {
     await request('config', next, 'PUT');
     saved = structuredClone(next);
@@ -459,6 +506,13 @@ $('reset').onclick = () => {
   render();
 };
 privacy.forEach(el => el.onchange = () => { if (config) { config[el.id] = el.value; render(); } });
+$('location_detail').onchange = e => {
+  if (!config) return;
+  config.location_detail = e.target.value;
+  render();
+  if (!$('location_text').hidden) $('location_text').focus();
+};
+$('location_text').oninput = e => { config.location_text = e.target.value; preview(); };
 $('search').oninput = () => { if (config) { $('fields').scrollTop = 0; renderFields(); } };
 async function init() {
   const data = await request('config');

@@ -150,7 +150,9 @@ async fn follow_game(
         if let Err(error) = result {
             let status = error.downcast_ref::<tonic::Status>();
             if status.is_some_and(|s| s.code() == tonic::Code::Unauthenticated) {
-                eprintln!("Open Game & Discord in Settings and paste your Game Telemetry Passphrase to reconnect.");
+                eprintln!(
+                    "Open Game & Discord in Settings and paste your Game Telemetry Passphrase to reconnect."
+                );
                 if changed.await.is_err() {
                     return;
                 }

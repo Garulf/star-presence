@@ -128,14 +128,13 @@ fn validate(settings: &Settings) -> Result<(), HttpError> {
 async fn preview(
     State(app): State<Arc<App>>,
     Json(settings): Json<Settings>,
-) -> Result<Json<Option<Presence>>, HttpError> {
+) -> Result<Json<Value>, HttpError> {
     validate(&settings)?;
-    let presence = app
-        .frame
-        .borrow()
+    let frame = app.frame.borrow();
+    let activity = frame
         .as_ref()
-        .and_then(|frame| Presence::from_frame(frame, &settings));
-    Ok(Json(presence))
+        .and_then(|f| Presence::from_frame(f, &settings));
+    Ok(Json(json!({"live": frame.is_some(), "activity": activity})))
 }
 
 async fn save(
@@ -185,7 +184,7 @@ mod tests {
     #[tokio::test]
     async fn preview_is_private_and_only_saving_publishes_settings() {
         let (tx, rx) = watch::channel(Settings::default());
-        let (_, frame) = watch::channel(None);
+        let (feed, frame) = watch::channel(None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         let (auth_tx, auth_rx) = watch::channel(None);
@@ -233,11 +232,15 @@ mod tests {
                 .await
                 .starts_with("HTTP/1.1 403")
         );
-        assert!(
-            request(&url, "POST", "preview", "", &body)
-                .await
-                .ends_with("\r\n\r\nnull")
-        );
+        for live in [false, true] {
+            if live {
+                feed.send_replace(Some(Frame::default()));
+            }
+            let response = request(&url, "POST", "preview", "", &body).await;
+            let preview: Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            assert_eq!(preview, json!({"live":live, "activity":null}));
+        }
         assert!(!rx.has_changed().unwrap());
         assert!(!path.exists());
 

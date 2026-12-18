@@ -5,7 +5,7 @@ use prost_reflect::{
 };
 use serde::Serialize;
 
-use crate::telemetry::Frame;
+use crate::{settings::LocationDetail, telemetry::Frame};
 
 #[derive(Clone, Serialize)]
 pub struct Field {
@@ -176,7 +176,7 @@ fn readable(key: &str) -> String {
     text
 }
 
-pub fn values(frame: &Frame, ids: &[&str]) -> HashMap<String, String> {
+pub fn values(frame: &Frame, ids: &[&str], detail: LocationDetail) -> HashMap<String, String> {
     let mut result = HashMap::new();
     if ids.iter().all(|id| matches!(*id, "ship" | "location")) {
         return result;
@@ -190,7 +190,7 @@ pub fn values(frame: &Frame, ids: &[&str]) -> HashMap<String, String> {
         .filter(|f| !f.path.is_empty() && ids.contains(&f.id.as_str()))
     {
         let mut parts = Vec::new();
-        collect_values(&message, &field.path, &field.id, &mut parts);
+        collect_values(&message, &field.path, &field.id, detail, &mut parts);
         if !parts.is_empty() {
             result.insert(
                 field.id.clone(),
@@ -205,6 +205,7 @@ fn collect_values(
     message: &DynamicMessage,
     path: &[FieldDescriptor],
     id: &str,
+    detail: LocationDetail,
     parts: &mut Vec<String>,
 ) {
     let Some((field, rest)) = path.split_first() else {
@@ -217,9 +218,14 @@ fn collect_values(
     let values = raw
         .as_list()
         .unwrap_or_else(|| std::slice::from_ref(raw.as_ref()));
+    let values = match field.name() {
+        "hierarchy" => detail.levels(values),
+        "jurisdiction" if detail == LocationDetail::Custom => return,
+        _ => values,
+    };
     for value in values {
         if let Value::Message(child) = value {
-            collect_values(child, rest, id, parts);
+            collect_values(child, rest, id, detail, parts);
         } else if let Some(text) = display_value(value, field, id) {
             parts.push(text);
         }
@@ -340,7 +346,7 @@ mod tests {
             ..Default::default()
         };
         let ids = ["weapons.weapons.name", "vehicle.state.shields.faces"];
-        let fields = values(&frame, &ids);
+        let fields = values(&frame, &ids, LocationDetail::Full);
         assert_eq!(fields[ids[0]], "Weapon names Laser, Cannon");
         assert_eq!(fields[ids[1]], "Shield faces 100%, 50%");
     }
@@ -383,7 +389,7 @@ mod tests {
             "unknown",
             "ship",
         ];
-        let fields = values(&frame, &ids);
+        let fields = values(&frame, &ids, LocationDetail::Full);
         assert_eq!(fields.len(), 4);
         assert_eq!(fields[ids[0]], "Locomotion EVA");
         assert_eq!(fields[ids[1]], "Speed 32 m/s");
