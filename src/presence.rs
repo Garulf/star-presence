@@ -2,51 +2,85 @@ use crate::telemetry::{
     ActorState, CrewRole, Frame, GameState, Location, LocationName, Locomotion, VehicleState,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+use crate::{
+    fields,
+    settings::{Settings, Visibility},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Presence {
     pub details: String,
     pub state: Option<String>,
 }
 
 impl Presence {
-    pub fn from_frame(frame: &Frame, hide_location: bool) -> Option<Self> {
+    pub fn from_frame(frame: &Frame, settings: &Settings) -> Option<Self> {
         if let Some(game) = &frame.game
             && matches!(game.state(), GameState::FrontEnd | GameState::Loading)
         {
             return None;
         }
 
-        let actor = frame.actor.as_ref().and_then(|frame| frame.state.as_ref());
-        let vehicle = frame
-            .vehicle
-            .as_ref()
-            .and_then(|frame| frame.state.as_ref());
-        let activity = vehicle
-            .and_then(ship_model)
-            .map(|model| match actor.map(ActorState::crew_role) {
-                Some(CrewRole::Pilot) => format!("Piloting {model}"),
-                Some(CrewRole::Gunner) => format!("Gunner aboard {model}"),
-                _ => format!("Aboard {model}"),
-            })
-            .or_else(|| actor.and_then(on_foot));
-
-        let location = if hide_location {
-            None
+        let ids: Vec<_> = settings
+            .lines
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .filter(|id| !matches!(*id, "ship" | "location"))
+            .collect();
+        let mut values = if ids.is_empty() {
+            Default::default()
         } else {
-            actor
-                .and_then(|actor| actor.location.as_ref())
-                .and_then(location_label)
+            fields::values(frame, &ids)
         };
-
-        let (details, state) = match activity {
-            Some(activity) => (activity, location),
-            None => (location?, None),
-        };
+        let actor = frame.actor.as_ref().and_then(|frame| frame.state.as_ref());
+        let mut redacted = std::collections::HashSet::new();
+        let mut lines = settings.lines.iter().filter_map(|line| {
+            let parts: Vec<_> = line
+                .iter()
+                .filter_map(|id| {
+                    let value = match id.as_str() {
+                        "ship" => ship(frame, actor),
+                        "location" => actor?.location.as_ref().and_then(location_label),
+                        _ => values.remove(id).and_then(|v| label(&v)),
+                    }?;
+                    let (visibility, placeholder) = match fields::privacy_group(id) {
+                        Some("ship") => (settings.ship_visibility, "Ship redacted"),
+                        Some("location") => (settings.location_visibility, "Location redacted"),
+                        _ => return Some(value),
+                    };
+                    match visibility {
+                        Visibility::Show => Some(value),
+                        Visibility::Hide => None,
+                        Visibility::Redact => {
+                            redacted.insert(placeholder).then(|| placeholder.to_owned())
+                        }
+                    }
+                })
+                .collect();
+            let line = discord_text(parts.join(" · "));
+            (line.chars().count() >= 2).then_some(line)
+        });
         Some(Self {
-            details: discord_text(details),
-            state: state.map(discord_text),
+            details: lines.next()?,
+            state: lines.next(),
         })
     }
+}
+
+fn ship(frame: &Frame, actor: Option<&ActorState>) -> Option<String> {
+    let vehicle = frame
+        .vehicle
+        .as_ref()
+        .and_then(|frame| frame.state.as_ref());
+    vehicle
+        .and_then(ship_model)
+        .map(|model| match actor.map(ActorState::crew_role) {
+            Some(CrewRole::Pilot) => format!("Piloting {model}"),
+            Some(CrewRole::Gunner) => format!("Gunner aboard {model}"),
+            _ => format!("Aboard {model}"),
+        })
+        .or_else(|| actor.and_then(on_foot))
 }
 
 fn on_foot(actor: &ActorState) -> Option<String> {
@@ -87,7 +121,9 @@ fn place_name(place: &LocationName) -> Option<String> {
 }
 
 fn discord_text(mut text: String) -> String {
-    text.truncate(text.floor_char_boundary(128));
+    if let Some((end, _)) = text.char_indices().nth(128) {
+        text.truncate(end);
+    }
     text
 }
 
@@ -106,7 +142,10 @@ mod tests {
 
     fn player(actor: ActorState) -> Frame {
         Frame {
-            actor: Some(ActorFrame { state: Some(actor) }),
+            actor: Some(ActorFrame {
+                state: Some(actor),
+                ..Default::default()
+            }),
             ..Default::default()
         }
     }
@@ -116,10 +155,54 @@ mod tests {
         // A vehicle, an actor with a player name, and an in-game frame.
         let packet = b"\x1a\x13\x12\x11\x12\x0fMISC_Prospector\x32\x19\x12\x17\x08\x03\x10\x01\x32\x0a\x0a\x08\x12\x06Orison\x4a\x05Pilot\x4a\x02\x08\x03";
         let frame = Frame::decode(packet.as_slice()).unwrap();
-        let presence = Presence::from_frame(&frame, false).unwrap();
+        let presence = Presence::from_frame(&frame, &Settings::default()).unwrap();
         assert_eq!(presence.details, "Piloting MISC Prospector");
         assert_eq!(presence.state.as_deref(), Some("Orison"));
-        assert_eq!(Presence::from_frame(&frame, true).unwrap().state, None);
+        let custom = Settings {
+            lines: [vec!["location".into(), "ship".into()], vec![]],
+            ..Default::default()
+        };
+        let combined = Presence::from_frame(&frame, &custom).unwrap();
+        assert_eq!(combined.details, "Orison · Piloting MISC Prospector");
+        assert_eq!(combined.state, None);
+    }
+
+    #[test]
+    fn privacy_applies_to_shortcuts_and_raw_fields() {
+        let mut frame = player(ActorState {
+            location: Some(Location {
+                hierarchy: vec![location("Orison")],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        frame.vehicle = Some(VehicleFrame {
+            state: Some(VehicleState {
+                class_name: "MISC_Prospector".into(),
+                ..Default::default()
+            }),
+        });
+        let mut settings = Settings {
+            lines: [
+                vec!["ship".into(), "vehicle.state.class_name".into()],
+                vec![
+                    "actor.state.location.hierarchy.display_name".into(),
+                    "location".into(),
+                ],
+            ],
+            ship_visibility: Visibility::Redact,
+            location_visibility: Visibility::Redact,
+            ..Default::default()
+        };
+        let private = Presence::from_frame(&frame, &settings).unwrap();
+        assert_eq!(private.details, "Ship redacted");
+        assert_eq!(private.state.as_deref(), Some("Location redacted"));
+        settings.ship_visibility = Visibility::Hide;
+        let only_location = Presence::from_frame(&frame, &settings).unwrap();
+        assert_eq!(only_location.details, "Location redacted");
+        assert_eq!(only_location.state, None);
+        settings.location_visibility = Visibility::Hide;
+        assert!(Presence::from_frame(&frame, &settings).is_none());
     }
 
     #[test]
@@ -134,10 +217,11 @@ mod tests {
                     location(" Lorville "),
                 ],
                 jurisdiction: Some(location("UEE")),
+                ..Default::default()
             }),
             ..Default::default()
         });
-        let presence = Presence::from_frame(&frame, false).unwrap();
+        let presence = Presence::from_frame(&frame, &Settings::default()).unwrap();
         assert_eq!(presence.details, "On foot");
         assert_eq!(
             presence.state.as_deref(),
@@ -151,11 +235,19 @@ mod tests {
             location: Some(Location {
                 hierarchy: vec![location(" ")],
                 jurisdiction: Some(location("Pyro")),
+                ..Default::default()
             }),
             ..Default::default()
         });
-        assert_eq!(Presence::from_frame(&frame, false).unwrap().details, "Pyro");
-        assert_eq!(Presence::from_frame(&frame, true), None);
+        assert_eq!(
+            Presence::from_frame(&frame, &Settings::default())
+                .unwrap()
+                .details,
+            "Pyro"
+        );
+        let mut custom = Settings::default();
+        custom.lines[1].clear();
+        assert_eq!(Presence::from_frame(&frame, &custom), None);
     }
 
     #[test]
@@ -163,6 +255,7 @@ mod tests {
         let mut ship = VehicleState {
             name: "AEGS_Avenger_Titan_877343717547".into(),
             class_name: String::new(),
+            ..Default::default()
         };
         assert_eq!(ship_model(&ship).unwrap(), "AEGS Avenger Titan");
         ship.class_name = "RSI_Aurora_MR".into();
@@ -171,7 +264,10 @@ mod tests {
 
     #[test]
     fn empty_front_end_and_loading_frames_clear_presence() {
-        assert_eq!(Presence::from_frame(&Frame::default(), false), None);
+        assert_eq!(
+            Presence::from_frame(&Frame::default(), &Settings::default()),
+            None
+        );
         let mut frame = Frame {
             vehicle: Some(VehicleFrame {
                 state: Some(VehicleState {
@@ -182,17 +278,22 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            Presence::from_frame(&frame, false).unwrap().details,
+            Presence::from_frame(&frame, &Settings::default())
+                .unwrap()
+                .details,
             "Aboard Gladius"
         );
         for state in [1, 2] {
-            frame.game = Some(GameFrame { state });
-            assert_eq!(Presence::from_frame(&frame, false), None);
+            frame.game = Some(GameFrame {
+                state,
+                ..Default::default()
+            });
+            assert_eq!(Presence::from_frame(&frame, &Settings::default()), None);
         }
     }
 
     #[test]
     fn bounds_text_without_splitting_utf8() {
-        assert_eq!(discord_text("星".repeat(50)), "星".repeat(42));
+        assert_eq!(discord_text("星".repeat(150)), "星".repeat(128));
     }
 }

@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Presence · Settings</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#1d2034;--muted:#62677e;--border:#dcdfea;--accent:#5b50dc;--pale:#f2f1ff;--focus:#8b80ff}
+body{margin:0;background:#f6f7fb;color:var(--ink);font:14px/1.48 Inter,"Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:0;padding:0;font-weight:550}
+button:disabled{cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+button:not(:disabled):hover{color:var(--accent)}
+svg{display:block;flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+nav{background:white;border-bottom:1px solid #e3e5ed}
+header,main{width:min(1032px,92%);margin:auto}
+header,.row,.actions,.brand,.privacy,.fieldbar,.search,.group,.tabbar,.heading{display:flex;align-items:center;gap:12px}
+header,.row,.heading,.fieldbar{justify-content:space-between}
+header{height:68px}
+.brand{font-size:19px;font-weight:720;letter-spacing:-.65px;gap:10px}
+.brand svg{width:33px;height:33px}
+.button,.search,input,.card,dialog{border:1px solid var(--border);background:white}
+.button{border-radius:9px;padding:9px 14px;min-height:39px;font-size:13px;box-shadow:0 1px 2px #17184208;white-space:nowrap}
+.button:hover{border-color:#a8a1e7}
+.primary{background:var(--accent);color:white;border-color:#574bd6;box-shadow:0 2px 4px #5045cf23}
+.primary:not(:disabled):hover{background:#483dc5;color:white}
+.primary:disabled{opacity:.65}
+h1,h2,h3,p{margin:0}
+h1{font-size:30px;letter-spacing:-1.2px;font-weight:690;line-height:1.25}
+h2{font-size:17px;letter-spacing:-.4px;font-weight:650}
+p,small,.text{color:var(--muted)}
+.heading{margin:30px 0 21px}
+.heading p{margin-top:6px}
+.text{font-size:13px;padding:7px}
+.actions{gap:16px}
+.card{box-shadow:0 2px 4px #22255004;border-radius:16px}
+.layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,1fr);gap:18px;margin-bottom:18px}
+.editor,.library{padding:21px 23px}
+.eyebrow,.line-label{font-size:11px;font-weight:680;letter-spacing:1.2px;text-transform:uppercase}
+.line-label{color:#6a718c;min-width:50px}
+.line{display:flex;gap:12px;align-items:center}
+.line+.line{margin-top:12px}
+.drop{display:flex;align-items:center;flex-wrap:wrap;gap:7px;background:#fafbfe;border:1.5px dashed #cdd0df;border-radius:10px;min-height:59px;flex:1;padding:10px;cursor:pointer;min-width:0}
+.line.active .line-label{color:var(--accent)}
+.line.active .drop,.drop.over{background:#f7f6ff;border-color:#8378ea}
+.drop.over{box-shadow:0 0 0 3px #d7d2ff}
+.add{color:#787d98;border:1px dashed #c8cada;width:30px;height:30px;border-radius:50%;margin-left:2px}
+.add:hover{background:#fff}
+.privacy{border-top:1px solid #ebecf3;margin-top:18px;padding-top:16px;gap:18px;flex-wrap:wrap}
+.privacy>span,.privacy label{display:flex;align-items:center;gap:6px;font-weight:550;font-size:13px}
+.privacy>span{color:var(--muted);margin-right:auto}
+.privacy select{font-size:12px;font-weight:550;background:#fff;border:1px solid var(--border);border-radius:7px;padding:5px 6px}
+.privacy select.private{background:var(--pale);border-color:#cbc6fd;color:#4539bd}
+.preview{background:linear-gradient(117deg,#171a32 15%,#242447 70%,#3d3471);color:white;border-radius:16px;position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;min-height:215px;padding:22px 23px}
+.sky{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.preview .row{color:#eeeefe}
+.preview .eyebrow{display:flex;align-items:center;gap:9px}
+.badge{font-size:11px;padding:3px 9px;border:1px solid #ffffff32;border-radius:20px;background:#ffffff0e;font-weight:500}
+.badge.live{background:#22765b}
+.activity{display:flex;gap:14px;align-items:center;margin:25px 0 16px}
+.avatar{width:64px;height:64px;border-radius:13px;background:linear-gradient(145deg,#6363bb,#222c57 74%);box-shadow:inset 0 0 0 1px #ffffff30;display:grid;place-items:center;flex:none}
+.avatar svg{width:48px;height:48px}
+.copy{min-width:0;line-height:1.6;text-shadow:0 1px 4px #161730}
+.copy h2{font-size:16px;font-weight:660}
+.copy p{color:#eeeefb;font-size:13px;overflow-wrap:anywhere}
+.preview small{color:#d3d3ee;font-size:12px}
+.library{padding-bottom:12px}
+.count{color:var(--muted);font-size:12px;font-weight:550;margin-left:5px;background:#f1f2f7;padding:3px 8px;border-radius:14px;vertical-align:2px;letter-spacing:0}
+.search{border-radius:9px;padding:0 11px;gap:8px;color:#767e97;min-width:0}
+.search:focus-within{border-color:var(--focus)}
+input{border-radius:8px;padding:9px 12px;width:100%}
+.search input{width:210px;max-width:100%;padding:8px 0;border:none;outline:none;color:var(--ink);font-size:13px}
+.tabbar{gap:24px;border-bottom:1px solid #e5e6ed;overflow-x:auto;scrollbar-width:thin;padding-top:9px}
+.tabbar button{padding:9px 1px 12px;white-space:nowrap;font-size:13px;color:var(--muted);border-bottom:2px solid transparent}
+.tabbar [aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#fields{height:170px;overflow:auto;scrollbar-color:#d8dae6 transparent;scrollbar-width:thin;padding:16px 4px 4px 2px}
+.group{flex-wrap:wrap;gap:9px}
+.group+h3{margin-top:20px}
+h3{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px}
+.pill{border-radius:30px;display:inline-flex;gap:7px;align-items:center;min-height:34px;font-size:13px;font-weight:520;max-width:100%;border:1px solid var(--border);background:white;color:#424762;padding:6px 12px 6px 10px;cursor:grab;line-height:1.35;user-select:none;overflow-wrap:anywhere}
+.pill:hover:not(:disabled){background:#f6f5ff;color:#5146c8;border-color:#bdb6fa}
+.pill svg{width:15px;height:15px}
+.grip{width:7px;height:13px;background:radial-gradient(circle,currentColor 1px,transparent 1.4px) 0 0 / 4px 4.5px;opacity:.47;flex:none}
+.drop .pill{background:#e9e6ff;border:1px solid #d7d2fe;color:#493ac1;min-height:35px;font-weight:600;padding:5px 8px 5px 10px}
+.drop .pill[data-category="location"]{background:#dcf4ed;border-color:#bde6db;color:#12715d}
+.pill.selected{background:#f0f1f6;border-color:#edeef4;color:#85899e}
+.pill.before{box-shadow:-4px 0 var(--accent)}
+.remove{width:19px;height:19px;border-radius:50%;color:inherit;margin-left:1px}
+.remove:hover{background:#0001}
+footer{font-size:12px;margin:14px 0 32px;color:var(--muted)}
+dialog{width:min(440px,92%);color:var(--ink);padding:24px;border-radius:16px;box-shadow:0 20px 90px #13163730}
+dialog::backdrop{background:#14132c60}
+dialog p{margin:12px 0}
+dialog label{font-size:13px;font-weight:600}
+dialog input{margin:7px 0 14px}
+dialog .actions{justify-content:flex-end}
+a{color:var(--accent)}
+#notice{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);border-radius:10px;background:#242744;color:white;box-shadow:0 3px 15px #14173529;padding:11px 20px;z-index:3;width:max-content;max-width:90vw}
+#notice:empty{display:none}
+@media(max-width:850px){
+  .layout{grid-template-columns:1fr}
+  .heading{flex-wrap:wrap;margin:21px 0 16px}
+  .preview{min-height:175px}
+  .actions{gap:12px}
+  .heading .actions{justify-content:space-between;width:100%}
+  .row{gap:8px}
+  #fields{height:260px}
+}
+@media(max-width:520px){
+  body{font-size:13px}
+  h1{font-size:25px}
+  header{height:59px}
+  .brand{font-size:17px;gap:7px}
+  .brand svg{width:28px;height:28px}
+  .button{font-size:12px;padding:7px 10px;min-height:36px}
+  .editor,.library,.preview{padding:16px}
+  .layout{gap:12px;margin-bottom:12px}
+  .line-label{min-width:42px}
+  .line,.privacy{gap:8px}
+  .privacy>span{display:none}
+  .privacy{justify-content:space-between}
+  .fieldbar{align-items:stretch;flex-direction:column;gap:10px}
+  .search input{width:100%}
+  .tabbar{gap:0 14px;padding-top:7px;flex-wrap:wrap}
+  .tabbar button{padding:7px 0;font-size:12px}
+  .activity{margin:14px 0}
+  .drop{min-height:51px;padding:7px;gap:5px}
+  .drop .pill{padding:5px 6px 5px 8px;gap:4px}
+  .add{width:27px;height:27px}
+  .text{padding:6px 0}
+  .avatar{width:56px;height:56px}
+}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="ship" viewBox="0 0 24 24"><path d="m12 2 10 19-10-5-10 5zM12 8v8"/></symbol>
+  <symbol id="location" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+  <symbol id="discord" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 4q2-1.2 4.4-1.4l.8 1.6q1.8-.3 3.6 0l.8-1.6Q17 3 19 4q4 5.5 4 13-2.3 2.3-6 3.5l-1.6-2.3 2.3-1.2-1-.7q-4.7 2-9.4 0l-1 .7 2.3 1.2L7 20.5Q3.3 19.3 1 17q0-7.5 4-13Zm5.2 8a2 2.4 0 1 0-4 0 2 2.4 0 1 0 4 0Zm7.6 0a2 2.4 0 1 0-4 0 2 2.4 0 1 0 4 0Z"/></symbol>
+</svg>
+<nav><header>
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5b50dc" stroke="none"/><path fill="white" stroke="none" d="M18 4Q19 16 30 18 19 19 18 32 16 20 6 18 16 16 18 4"/><ellipse cx="18" cy="18" rx="16" ry="5.4" transform="rotate(-34 18 18)" stroke="white" stroke-width="1.2"/></svg>Star Presence</div>
+  <button class="button" id="setup"><svg><use href="#discord"/></svg>Discord setup</button>
+</header></nav>
+<main>
+  <div class="heading">
+    <div><h1>Rich Presence</h1><p>Drag fields onto a line, or select a line and click a field.</p></div>
+    <div class="actions">
+      <button class="text" id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg>Reset layout</button>
+      <button class="button primary" id="save" disabled><svg><use href="#tick"/></svg>Save changes</button>
+    </div>
+  </div>
+  <div class="layout">
+    <section class="card editor" aria-label="Presence layout">
+      <div class="line active"><button class="line-label">Line 1</button><div class="drop" aria-label="Line 1 fields"></div></div>
+      <div class="line"><button class="line-label">Line 2</button><div class="drop" aria-label="Line 2 fields"></div></div>
+      <div class="privacy">
+        <span><svg viewBox="0 0 24 24"><path d="M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>Privacy</span>
+        <label>Ship <select id="ship_visibility"><option value="show">Show</option><option value="redact">Redact</option><option value="hide">Hide</option></select></label>
+        <label>Location <select id="location_visibility"><option value="show">Show</option><option value="redact">Redact</option><option value="hide">Hide</option></select></label>
+      </div>
+    </section>
+    <section class="preview" aria-label="Discord preview">
+      <canvas class="sky" aria-hidden="true"></canvas>
+      <div class="row"><div class="eyebrow"><svg><use href="#discord"/></svg>Discord preview</div><span class="badge" id="source">Example</span></div>
+      <div class="activity">
+        <div class="avatar"><svg viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="18" stroke="#b9caff" stroke-width="1"/><path fill="#e9efff" stroke="none" d="M25 3 48 42 25 32 2 42ZM25 15 12 35 25 29 38 35Z" fill-rule="evenodd"/><path d="M25 18v10M5 19h7M38 19h7M25 36v10" stroke="#d7dcff"/></svg></div>
+        <div class="copy"><h2>Star Citizen</h2><p id="details"></p><p id="state"></p></div>
+      </div>
+      <small id="caption">Waiting for telemetry</small>
+    </section>
+  </div>
+  <section class="card library">
+    <div class="fieldbar">
+      <h2>Available fields <span class="count" id="count"></span></h2>
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="search" placeholder="Search fields" aria-label="Search fields"></label>
+    </div>
+    <div class="tabbar" id="tabs" aria-label="Filter fields"></div>
+    <div id="fields"></div>
+  </section>
+  <footer class="row"><span>Only selected fields are shared. Discord allows two lines of up to 128 characters each.</span></footer>
+</main>
+<dialog id="connection">
+  <h2>Discord setup</h2>
+  <p>Create an application in the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a>. Copy the Application ID from General Information. Discord shows the application name as your game title.</p>
+  <label for="appId">Application ID</label>
+  <input id="appId" type="text" inputmode="numeric" maxlength="20" placeholder="Paste a numeric ID">
+  <p>Saving also applies your current layout and privacy settings. Leave blank for local previews. An ID set at launch takes priority.</p>
+  <div class="actions"><button id="cancel" class="text">Cancel</button><button id="apply" class="button primary">Save and apply</button></div>
+</dialog>
+<div role="status" id="notice"></div>
+<script>
+const $ = id => document.getElementById(id);
+const rows = [...document.querySelectorAll('.line')];
+const privacy = [...document.querySelectorAll('select')];
+let config, saved, catalog, byId, active = 0, tab = 'Popular', drag, revision = 0, timer;
+const categories = {
+  Popular: [], Ship: ['vehicle'], Pilot: ['actor'], Weapons: ['weapons','turret'],
+  Game: ['game','header'], Other: ['events','force_feedback'], All: []
+};
+const examples = {
+  Ship: 'Piloting MISC Prospector', Location: 'Stanton / Crusader / Orison',
+  Speed: 'Speed 246 m/s', Altitude: 'Altitude 1,840 m', Shields: 'Shields 98%',
+  'Quantum fuel': 'Quantum fuel 82%', 'Hydrogen fuel': 'Hydrogen fuel 91%',
+  'Hull health': 'Hull health 100%', 'Master mode': 'Master mode SCM', 'Crew role': 'Crew role Pilot',
+  'Quantum travel': 'Quantum travel Idle', CrimeStat: 'CrimeStat 0',
+  Health: 'Health 98', Oxygen: 'Oxygen 100', 'Heart rate': 'Heart rate 72 bpm',
+  'Game mode': 'Game mode PU', FPS: 'FPS 65', Ping: 'Ping 32 ms', 'Player name': 'Player name Pilot'
+};
+const popular = Object.keys(examples);
+const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
+function button(name, cls, action) {
+  const b = document.createElement('button');
+  b.className = cls;
+  b.textContent = name;
+  b.onclick = action;
+  return b;
+}
+function notify(text) {
+  $('notice').textContent = text;
+  clearTimeout(timer);
+  if (text) timer = setTimeout(() => $('notice').textContent = '', 4200);
+}
+function activate(index) {
+  active = index;
+  rows.forEach((row, i) => {
+    row.classList.toggle('active', i === active);
+    row.querySelector('button').setAttribute('aria-pressed', i === active);
+  });
+}
+function move(id, line, before) {
+  if (!byId.has(id) || before === id) return;
+  config.lines = config.lines.map(ids => ids.filter(key => key !== id));
+  if (line != null) {
+    const dest = config.lines[line];
+    const at = dest.indexOf(before);
+    dest.splice(at < 0 ? dest.length : at, 0, id);
+    activate(line);
+  }
+  render();
+}
+function pill(field, line) {
+  const {id, label, privacy: category} = field;
+  const inLine = line != null;
+  const selected = !inLine && config.lines.some(row => row.includes(id));
+  const p = inLine ? document.createElement('span') : button('', '', () => move(id, active));
+  p.className = 'pill' + (selected ? ' selected' : '');
+  p.dataset.id = id;
+  p.dataset.category = category || '';
+  p.title = field.group + ' / ' + label + ' (' + id + ')';
+  p.innerHTML = selected ? icon('tick') : '<span class="grip"></span>';
+  if (['ship','location'].includes(id)) p.innerHTML += icon(id);
+  p.append(document.createTextNode(label));
+  if (inLine) {
+    const remove = button('', 'remove', e => {
+      e.stopPropagation();
+      move(id, null);
+      rows[line].querySelector('.add').focus();
+    });
+    remove.innerHTML = icon('close');
+    remove.setAttribute('aria-label', 'Remove ' + label);
+    p.append(remove);
+    p.tabIndex = 0;
+    p.title += ' · Arrow keys move this field';
+    p.onkeydown = e => {
+      if (e.target !== p || !e.key.startsWith('Arrow')) return;
+      e.preventDefault();
+      const ids = config.lines[line], i = ids.indexOf(id);
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') move(id, e.key === 'ArrowUp' ? 0 : 1);
+      if (e.key === 'ArrowLeft' && i > 0) move(id, line, ids[i-1]);
+      if (e.key === 'ArrowRight') move(id, line, ids[i+2]);
+      document.querySelector('.drop [data-id="' + id + '"]').focus();
+    };
+  } else p.disabled = selected;
+  p.draggable = !selected;
+  p.ondragstart = e => {
+    drag = id;
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+  return p;
+}
+function stopDrag() {
+  document.querySelectorAll('.over,.before').forEach(el => el.classList.remove('over','before'));
+}
+document.addEventListener('dragend', () => { drag = null; stopDrag(); });
+rows.forEach((row, index) => {
+  const drop = row.querySelector('.drop');
+  row.onclick = () => activate(index);
+  function insertBefore(e) {
+    const item = e.target.closest('.pill');
+    if (!item) return null;
+    const box = item.getBoundingClientRect();
+    return e.clientX < box.x + box.width / 2 ? item : item.nextElementSibling;
+  }
+  drop.ondragover = e => {
+    if (!drag) return;
+    e.preventDefault();
+    stopDrag();
+    drop.classList.add('over');
+    insertBefore(e)?.classList.add('before');
+  };
+  drop.ondragleave = e => { if (!drop.contains(e.relatedTarget)) stopDrag(); };
+  drop.ondrop = e => {
+    e.preventDefault();
+    stopDrag();
+    if (drag) move(drag, index, insertBefore(e)?.dataset.id);
+    drag = null;
+  };
+});
+function renderFields() {
+  const query = $('search').value.trim().toLowerCase();
+  const chosen = query ? 'All' : tab;
+  const list = $('fields');
+  list.replaceChildren();
+  for (const el of $('tabs').children) el.setAttribute('aria-pressed', chosen === el.textContent);
+  let results = catalog.filter(f => {
+    const text = [f.label, f.group, f.id].join(' ').toLowerCase();
+    if (query) return query.split(/\s+/).every(part => text.includes(part));
+    if (chosen === 'Popular') return popular.includes(f.label) && f.group !== 'Events';
+    return chosen === 'All' || categories[chosen].includes(f.id.split('.')[0]) ||
+      (chosen === 'Ship' && f.id === 'ship') || (chosen === 'Pilot' && f.id === 'location');
+  });
+  if (chosen === 'Popular') {
+    results.sort((a,b) => popular.indexOf(a.label) - popular.indexOf(b.label));
+  }
+  const groups = new Map();
+  for (const field of results) {
+    const key = chosen === 'Popular' ? '' : field.group;
+    if (!groups.has(key)) {
+      if (key) {
+        const title = document.createElement('h3');
+        title.textContent = key;
+        list.append(title);
+      }
+      const group = document.createElement('div');
+      group.className = 'group';
+      groups.set(key, group);
+      list.append(group);
+    }
+    groups.get(key).append(pill(field, null));
+  }
+  if (!results.length) list.textContent = 'No matching fields. Try a shorter search.';
+}
+function render() {
+  rows.forEach((row, index) => {
+    const add = button('', 'add', () => {
+      activate(index);
+      $('search').focus();
+    });
+    add.innerHTML = icon('plus');
+    add.setAttribute('aria-label', 'Find a field for line ' + (index + 1));
+    const items = config.lines[index].map(id => pill(byId.get(id), index));
+    row.querySelector('.drop').replaceChildren(...items, add);
+  });
+  for (const el of privacy) {
+    el.value = config[el.id];
+    el.classList.toggle('private', el.value !== 'show');
+  }
+  $('save').disabled = false;
+  renderFields();
+  preview();
+}
+function example() {
+  const redacted = new Set();
+  return config.lines.map(line => line.map(id => {
+    const field = byId.get(id);
+    const kind = field.privacy;
+    if (kind && config[kind + '_visibility'] === 'hide') return '';
+    if (kind && config[kind + '_visibility'] === 'redact') {
+      if (redacted.has(kind)) return '';
+      redacted.add(kind);
+      return kind === 'ship' ? 'Ship redacted' : 'Location redacted';
+    }
+    return examples[field.label] || field.label;
+  }).filter(Boolean).join(' · ')).filter(Boolean);
+}
+async function request(route, data, method='POST') {
+  const r = await fetch(route, data ? {
+    method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  } : {});
+  if (!r.ok) throw new Error((await r.text()).slice(0,240) || 'Could not reach Star Presence.');
+  return r.status === 204 ? null : r.json();
+}
+async function preview() {
+  const serial = ++revision;
+  try {
+    const live = await request('preview', {...config, app_id:null});
+    if (serial !== revision) return;
+    const lines = live ? [live.details, live.state] : example();
+    const sample = lines.map(line => Array.from(line || '').slice(0,128).join(''));
+    $('details').textContent = sample[0] || 'No activity to share';
+    $('state').textContent = sample[1] || '';
+    $('source').textContent = live ? 'Live' : 'Example';
+    $('source').classList.toggle('live', !!live);
+    $('caption').textContent = !lines.length ? 'All selected fields are hidden' :
+      live ? 'Using local game data' : 'Sample values until telemetry is available';
+  } catch {
+    $('caption').textContent = 'Preview unavailable. Check that Star Presence is running.';
+    $('details').textContent = $('state').textContent = '';
+    $('source').textContent = 'Offline';
+  }
+}
+async function save(next) {
+  try {
+    await request('config', next, 'PUT');
+    saved = structuredClone(next);
+    notify('Changes saved');
+    return true;
+  } catch (err) {
+    notify('Save failed. ' + err.message);
+    return false;
+  }
+}
+$('setup').onclick = () => {
+  if (!config) return;
+  $('appId').value = saved.app_id || '';
+  $('connection').showModal();
+};
+$('cancel').onclick = () => $('connection').close();
+$('apply').onclick = async () => {
+  const id = $('appId').value.trim() || null;
+  const invalid = id && (!/^[0-9]+$/.test(id) || BigInt(id) === 0n || BigInt(id) > 18446744073709551615n);
+  $('appId').setCustomValidity(invalid ? 'Enter a numeric Discord Application ID.' : '');
+  if (!$('appId').reportValidity()) return;
+  $('connection').close();
+  if (await save({...config, app_id:id})) {
+    config.app_id = id;
+    $('setup').lastChild.textContent = id ? 'Discord setup' : 'Set up Discord';
+  }
+};
+$('appId').oninput = () => $('appId').setCustomValidity('');
+$('save').onclick = () => save(structuredClone(config));
+$('reset').onclick = () => {
+  if (!config) return;
+  config.lines = [['ship'], ['location']];
+  activate(0);
+  render();
+};
+privacy.forEach(el => el.onchange = () => { if (config) { config[el.id] = el.value; render(); } });
+$('search').oninput = () => { if (config) { $('fields').scrollTop = 0; renderFields(); } };
+async function init() {
+  const data = await request('config');
+  config = data.settings;
+  saved = structuredClone(config);
+  catalog = data.fields;
+  byId = new Map(catalog.map(f => [f.id,f]));
+  $('count').textContent = catalog.length;
+  if (!config.app_id) $('setup').lastChild.textContent = 'Set up Discord';
+  for (const key of Object.keys(categories)) {
+    $('tabs').append(button(key, '', () => {
+      tab = key;
+      $('search').value = '';
+      $('fields').scrollTop = 0;
+      renderFields();
+    }));
+  }
+  render();
+  setInterval(() => { if (!document.hidden) preview(); }, 2500);
+}
+function sky() {
+  const canvas = document.querySelector('.sky');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  ctx.scale(2,2);
+  let seed = 1267;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for(let i=0;i<160;i++) {
+    ctx.fillStyle = 'rgba(220,225,255,' + (rand()*.64) + ')';
+    ctx.beginPath();
+    ctx.arc(rand()*w,rand()*h,rand()*.95,0,Math.PI*2);
+    ctx.fill();
+  }
+  const radius = Math.min(w*.57, 238), x = w+radius*.29, y = h+radius*.27;
+  const light = ctx.createRadialGradient(x,y,radius*.4,x,y,radius*1.2);
+  [[0,'#191b36'],[.59,'#30295e'],[.715,'#6554b4'],[.74,'#9988eb'],[.75,'#cdd3ff'],[.767,'#8172e7aa'],[1,'#6556cf00']].forEach(([p,c]) => light.addColorStop(p,c));
+  ctx.fillStyle = light;
+  ctx.fillRect(0,0,w,h);
+  const shade = ctx.createLinearGradient(0,0,w,-h*.3);
+  shade.addColorStop(.18,'#191b35a8');
+  shade.addColorStop(.69,'#191b3566');
+  shade.addColorStop(1,'#191b3500');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0,0,w,h);
+}
+new ResizeObserver(sky).observe(document.querySelector('.preview'));
+init().catch(e => { $('details').textContent = 'Settings unavailable'; notify(e.message); });
+</script>
+</body>
+</html>
