@@ -15,12 +15,18 @@ use tokio::{
     sync::{Mutex, watch},
 };
 
-use crate::{fields, presence::Presence, settings::Settings, telemetry::Frame};
+use crate::{
+    fields,
+    presence::Presence,
+    settings::Settings,
+    telemetry::{self, Authorization, Frame},
+};
 
 struct App {
     settings: watch::Sender<Settings>,
     path: PathBuf,
     frame: watch::Receiver<Option<Frame>>,
+    authorization: watch::Sender<Option<Authorization>>,
     saving: Mutex<()>,
 }
 
@@ -28,6 +34,7 @@ pub async fn start(
     settings: watch::Sender<Settings>,
     path: PathBuf,
     frame: watch::Receiver<Option<Frame>>,
+    authorization: watch::Sender<Option<Authorization>>,
 ) -> Result<String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
@@ -39,10 +46,12 @@ pub async fn start(
         .route(&base, get(async || Html(include_str!("settings.html"))))
         .route(&format!("{base}config"), get(config).put(save))
         .route(&format!("{base}preview"), post(preview))
+        .route(&format!("{base}telemetry"), post(set_telemetry))
         .with_state(Arc::new(App {
             settings,
             path,
             frame,
+            authorization,
             saving: Mutex::new(()),
         }))
         .layer(DefaultBodyLimit::max(64 * 1024))
@@ -95,6 +104,20 @@ async fn config(State(app): State<Arc<App>>) -> Json<Value> {
 }
 
 type HttpError = (StatusCode, String);
+
+async fn set_telemetry(
+    State(app): State<Arc<App>>,
+    Json(passphrase): Json<String>,
+) -> Result<StatusCode, HttpError> {
+    let value = telemetry::authorization(&passphrase).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Use the passphrase copied from Game Telemetry.".into(),
+        )
+    })?;
+    app.authorization.send_replace(Some(value));
+    Ok(StatusCode::NO_CONTENT)
+}
 
 fn validate(settings: &Settings) -> Result<(), HttpError> {
     settings
@@ -165,7 +188,8 @@ mod tests {
         let (_, frame) = watch::channel(None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let url = start(tx, path.clone(), frame).await.unwrap();
+        let (auth_tx, auth_rx) = watch::channel(None);
+        let url = start(tx, path.clone(), frame, auth_tx).await.unwrap();
         let (_, token) = url.trim_end_matches('/').rsplit_once('/').unwrap();
         assert_eq!(token.len(), 32);
         let public = url.replace(token, "wrong");
@@ -181,6 +205,29 @@ mod tests {
         let config: Value = serde_json::from_str(body).unwrap();
         let body = config["settings"].to_string();
         let foreign = "Origin: https://example.org\r\n";
+        let phrase = r#""test input""#;
+        assert!(
+            request(&url, "POST", "telemetry", foreign, phrase)
+                .await
+                .starts_with("HTTP/1.1 403")
+        );
+        assert!(
+            request(&url, "POST", "telemetry", "", r#""""#)
+                .await
+                .starts_with("HTTP/1.1 400")
+        );
+        assert!(auth_rx.borrow().is_none());
+        assert!(
+            request(&url, "POST", "telemetry", "", phrase)
+                .await
+                .starts_with("HTTP/1.1 204")
+        );
+        assert_eq!(auth_rx.borrow().as_ref().unwrap(), "Bearer test input");
+        assert!(
+            !request(&url, "GET", "config", "", "")
+                .await
+                .contains("test input")
+        );
         assert!(
             request(&url, "PUT", "config", foreign, &body)
                 .await
@@ -201,5 +248,10 @@ mod tests {
         );
         assert!(rx.has_changed().unwrap());
         assert!(path.is_file());
+        assert!(
+            !std::fs::read_to_string(path)
+                .unwrap()
+                .contains("test input")
+        );
     }
 }

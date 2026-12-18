@@ -13,7 +13,7 @@ use clap::Parser;
 use presence::Presence;
 use publisher::Update;
 use settings::Settings;
-use telemetry::Frame;
+use telemetry::{Authorization, Frame};
 use tokio::{
     sync::watch,
     time::{sleep, timeout},
@@ -53,7 +53,8 @@ async fn main() -> Result<()> {
     let (frames, latest) = watch::channel(None);
     let (updates, target) = watch::channel(None);
 
-    let url = settings_server::start(config, path, latest.clone()).await?;
+    let (auth, credentials) = watch::channel(None);
+    let url = settings_server::start(config, path, latest.clone(), auth).await?;
     eprintln!("Settings: {url}");
     if needs_id {
         eprintln!("Enter your Discord Application ID in Settings to start sharing.");
@@ -71,7 +72,7 @@ async fn main() -> Result<()> {
 
     let run = async move {
         tokio::select! {
-            _ = follow_game(options.port.get(), frames) => Ok(()),
+            _ = follow_game(options.port.get(), frames, credentials) => Ok(()),
             _ = format_updates(latest, changes, updates, &options) => Ok(()),
             result = tokio::signal::ctrl_c() => result,
         }
@@ -124,27 +125,59 @@ async fn format_updates(
     }
 }
 
-async fn follow_game(port: u16, tx: watch::Sender<Option<Frame>>) {
+async fn follow_game(
+    port: u16,
+    tx: watch::Sender<Option<Frame>>,
+    mut credentials: watch::Receiver<Option<Authorization>>,
+) {
     let mut previous_error = String::new();
     eprintln!("Waiting for Star Citizen on 127.0.0.1:{port}...");
     loop {
-        let result = read_stream(port, &tx).await;
+        let current = credentials.borrow_and_update().clone();
+        let changed = credentials.wait_for(|next| *next != current);
+        tokio::pin!(changed);
+        let result = tokio::select! {
+            result = read_stream(port, &tx, current.as_ref()) => result,
+            next = &mut changed => {
+                tx.send_replace(None);
+                if next.is_err() { return; }
+                continue;
+            }
+        };
         if tx.send_replace(None).is_some() {
             previous_error.clear();
         }
         if let Err(error) = result {
-            let message = format!("{error:#}");
+            let status = error.downcast_ref::<tonic::Status>();
+            if status.is_some_and(|s| s.code() == tonic::Code::Unauthenticated) {
+                eprintln!("Open Game & Discord in Settings and paste your Game Telemetry Passphrase to reconnect.");
+                if changed.await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            let message = match status {
+                Some(s) => format!("gRPC {}", s.code()),
+                None => format!("{error:#}"),
+            };
             if message != previous_error {
                 eprintln!("Telemetry unavailable ({message}). Retrying every 5 seconds.");
                 previous_error = message;
             }
         }
-        sleep(RETRY).await;
+        tokio::select! {
+            _ = sleep(RETRY) => {},
+            next = changed => if next.is_err() { return; },
+        }
     }
 }
 
-async fn read_stream(port: u16, tx: &watch::Sender<Option<Frame>>) -> Result<()> {
-    let mut stream = timeout(STALE, telemetry::subscribe(port))
+async fn read_stream(
+    port: u16,
+    tx: &watch::Sender<Option<Frame>>,
+    auth: Option<&Authorization>,
+) -> Result<()> {
+    let mut stream = timeout(STALE, telemetry::subscribe(port, auth))
         .await
         .context("subscription timed out")??;
     loop {

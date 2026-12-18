@@ -146,7 +146,7 @@ a{color:var(--accent)}
 </svg>
 <nav><header>
   <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5b50dc" stroke="none"/><path fill="white" stroke="none" d="M18 4Q19 16 30 18 19 19 18 32 16 20 6 18 16 16 18 4"/><ellipse cx="18" cy="18" rx="16" ry="5.4" transform="rotate(-34 18 18)" stroke="white" stroke-width="1.2"/></svg>Star Presence</div>
-  <button class="button" id="setup"><svg><use href="#discord"/></svg>Discord setup</button>
+  <button class="button" id="setup"><svg><use href="#discord"/></svg>Game &amp; Discord</button>
 </header></nav>
 <main>
   <div class="heading">
@@ -187,11 +187,14 @@ a{color:var(--accent)}
   <footer class="row"><span>Only selected fields are shared. Discord allows two lines of up to 128 characters each.</span></footer>
 </main>
 <dialog id="connection">
-  <h2>Discord setup</h2>
+  <h2>Game &amp; Discord</h2>
+  <p>In Star Citizen, enable <strong>Game Telemetry</strong> under Options → Comms, FOIP, VR &amp; Head Tracking. Copy the passphrase for this session.</p>
+  <label for="passphrase">Game Telemetry Passphrase</label>
+  <input id="passphrase" type="password" autocomplete="off" maxlength="128" placeholder="Leave blank to keep the current connection">
   <p>Create an application in the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a>. Copy the Application ID from General Information. Discord shows the application name as your game title.</p>
   <label for="appId">Application ID</label>
   <input id="appId" type="text" inputmode="numeric" maxlength="20" placeholder="Paste a numeric ID">
-  <p>Saving also applies your current layout and privacy settings. Leave blank for local previews. An ID set at launch takes priority.</p>
+  <p>Saving applies your layout and privacy settings. The passphrase stays in memory until you quit. An ID set at launch takes priority.</p>
   <div class="actions"><button id="cancel" class="text">Cancel</button><button id="apply" class="button primary">Save and apply</button></div>
 </dialog>
 <div role="status" id="notice"></div>
@@ -423,16 +426,28 @@ $('setup').onclick = () => {
   $('appId').value = saved.app_id || '';
   $('connection').showModal();
 };
+$('connection').onclose = () => $('passphrase').value = '';
 $('cancel').onclick = () => $('connection').close();
 $('apply').onclick = async () => {
   const id = $('appId').value.trim() || null;
   const invalid = id && (!/^[0-9]+$/.test(id) || BigInt(id) === 0n || BigInt(id) > 18446744073709551615n);
   $('appId').setCustomValidity(invalid ? 'Enter a numeric Discord Application ID.' : '');
   if (!$('appId').reportValidity()) return;
+  const passphrase = $('passphrase').value;
+  $('passphrase').setCustomValidity(passphrase.trim() !== passphrase || /[^ -~]/.test(passphrase) ?
+    'Paste the passphrase without leading or trailing spaces.' : '');
+  if (!$('passphrase').reportValidity()) return;
   $('connection').close();
   if (await save({...config, app_id:id})) {
     config.app_id = id;
-    $('setup').lastChild.textContent = id ? 'Discord setup' : 'Set up Discord';
+    if (passphrase) {
+      try {
+        await request('telemetry', passphrase);
+        notify('Settings saved. Connecting to Star Citizen…');
+      } catch {
+        notify('Settings saved. Could not apply the telemetry passphrase.');
+      }
+    }
   }
 };
 $('appId').oninput = () => $('appId').setCustomValidity('');
@@ -452,7 +467,6 @@ async function init() {
   catalog = data.fields;
   byId = new Map(catalog.map(f => [f.id,f]));
   $('count').textContent = catalog.length;
-  if (!config.app_id) $('setup').lastChild.textContent = 'Set up Discord';
   for (const key of Object.keys(categories)) {
     $('tabs').append(button(key, '', () => {
       tab = key;
