@@ -13,7 +13,7 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-Start with your ship and location. Drag in shields, speed or fuel, add a few words of your own, and watch the preview update as you edit. The editor runs locally in your browser. You can try it with sample data before you launch the game.
+Start with your ship and location. Drag in shields, speed or fuel, then type directly on either line. The preview updates as you type. The editor runs locally in your browser, so you can try it with sample data before you launch the game.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/settings-dark.png">
@@ -59,16 +59,20 @@ Use the **Theme** menu next to **Game & Discord** to switch between **System**, 
 
 Try building this two-line activity with the default layout.
 
-![Ship and Shields produce “Piloting MISC Prospector · Shields 98%”. A text pill before Location produces “Exploring Stanton / Crusader”.](assets/screenshots/custom-text.png)
+![Ship and Shields produce “Piloting MISC Prospector · 98%”. A text pill before Location produces “Exploring Stanton / Crusader”.](assets/screenshots/custom-text.png)
 
 1. Drag **Shields** after **Ship** on line 1. Adjacent game fields get a middle dot between them.
-2. Select **Line 2**, click **Add text**, and enter `Exploring`. Drag the new pill in front of **Location**.
+2. Click **Type here…** on line 2, type `Exploring` and press **Enter**. Drag the new text pill in front of **Location**.
 3. Set **Location detail** to **First two levels**. The preview now leaves out Orison.
 4. Choose **Save changes**. The layout persists between launches, including in preview mode.
 
-Click a field to add it to the selected line, or focus a pill and use the arrow keys to move it. Click the pencil to change your text. **Reset layout** restores the two default pills and keeps your privacy choices.
+Field names stay on the pills. **Shields** displays `98%` and **Speed** displays `246 m/s`. To include a label of your own, type it before the field.
 
-The picker includes **179 telemetry fields** plus **Ship** and **Location**. Search by name, group or API path. Each line holds up to 128 characters. If the preview shortens a line, click it or focus it with **Tab** to read the full text. Missing fields drop out, and a line with fewer than two characters disappears. If only the second line remains, it moves up.
+You can type anywhere on either line, including between pills. With the text box empty, use **Home** or **End** to jump to the start or end, or the left and right arrows to move past a pill. Press **Enter** or click away to turn your words into a draggable pill. Click its pencil to edit it in place. Press **Escape** to cancel the edit.
+
+The picker includes **179 telemetry fields** plus **Ship** and **Location**. Search by name, group or API path. Click a field to add it to the selected line, or focus a pill and use the arrow keys to move it. **Reset layout** restores the two default pills and keeps your privacy choices.
+
+Each line holds up to 128 characters. If the preview shortens a line, click it or focus it with **Tab** to read the full text. Missing fields drop out. A single value like `0` stays visible. If only the second line remains, it moves up.
 
 ## Control what people see
 
@@ -169,7 +173,7 @@ uv run --with-requirements tests/settings_ui.py playwright install --with-deps -
 uv run tests/settings_ui.py target/release/star-presence
 ```
 
-The editor test checks system and manual themes, privacy, drag-and-drop, custom text, settings after restart and a narrow screen. Add `--screenshots assets/screenshots` to the last command to refresh both theme screenshots.
+The editor test checks system and manual themes, privacy, drag-and-drop, typing and editing on both lines, settings after restart and a narrow screen. Add `--screenshots assets/screenshots` to the last command to refresh all four screenshots.
 
 GitHub Actions runs formatting, Clippy and Rust tests on Windows and Linux for pushes and pull requests. Linux also runs the integration tests. To publish a release, push an annotated tag such as `v0.4.0` matching the package version. Once both platforms pass, the workflow publishes their tested archives and `SHA256SUMS`, using the tag message as release notes.
 
