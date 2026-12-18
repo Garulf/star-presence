@@ -7,7 +7,7 @@ Show your Star Citizen ship and location on your Discord profile. Star Presence 
 {% block install %}
 ## Get started
 
-1. Install Rust with Cargo from <https://rustup.rs/>. From this directory, run `cargo build --release --locked`. The build compiles the telemetry schema without a separate protobuf installation.
+1. Extract the archive for your operating system. If building from source, install Rust with Cargo from <https://rustup.rs/> and run `cargo build --release --locked` from the project directory. The build needs no separate protobuf installation.
 2. Close the game and enable telemetry in your PTU channel. Add the line below to `StarCitizen/PTU/user.cfg`, creating the file if necessary. With Wine or Proton, use the PTU folder inside the game's prefix. Restart Star Citizen and enter the universe.
 3. Open Discord desktop and enable activity sharing. Create a Discord application at <https://discord.com/developers/applications> and copy the **Application ID** from General Information. The application name supplies the title on Discord. You only need the numeric ID. Keep tokens and client secrets private.
 4. Launch the program and choose **Set up Discord**. Review the layout and privacy choices before saving. Keep the program running while you play.
@@ -16,16 +16,18 @@ Show your Star Citizen ship and location on your Discord profile. Star Presence 
 server.game.telemetry.enabled = 1
 ```
 
+Run these commands from the extracted folder or, for a source build, from `target/release`. You can also double-click the Windows executable on first launch.
+
 **Windows** (PowerShell)
 
 ```powershell
-.\target\release\star-presence.exe --settings
+.\star-presence.exe --settings
 ```
 
 **Linux**
 
 ```sh
-./target/release/star-presence --settings
+./star-presence --settings
 ```
 
 Run the Linux binary and Discord as the same desktop user, outside the Wine or Proton prefix. The program checks native, Flatpak and Snap Discord sockets. The web version of Discord cannot receive local activity updates.
