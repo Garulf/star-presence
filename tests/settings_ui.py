@@ -67,7 +67,18 @@ def check_theme(page, screenshots):
     expect(page.locator("body")).to_have_css("background-color", backgrounds["dark"])
 
 
-def check_privacy(page):
+def capture_layout(page, screenshots, name):
+    if not screenshots:
+        return
+    page.locator("h1").click()
+    box = page.locator(".layout").bounding_box()
+    page.screenshot(
+        path=screenshots / name,
+        clip={"x": 0, "y": box["y"] - 16, "width": page.viewport_size["width"], "height": box["height"] + 32},
+    )
+
+
+def check_privacy(page, screenshots):
     ship = page.locator("#ship_visibility")
     location = page.locator("#location_visibility")
     details = page.locator("#details")
@@ -77,6 +88,11 @@ def check_privacy(page):
     expect(details).to_have_text("Piloting MISC Prospector")
     expect(state).to_have_text("Stanton / Crusader / Orison")
     ship.select_option("redact")
+    page.locator("#location_detail").select_option("first")
+    expect(details).to_have_text("Ship redacted")
+    expect(state).to_have_text("Stanton")
+    capture_layout(page, screenshots, "privacy.png")
+    page.locator("#location_detail").select_option("full")
     location.select_option("redact")
     for line, text in ((details, "Ship redacted"), (state, "Location redacted")):
         expect(line).to_have_text(text)
@@ -96,16 +112,63 @@ def check_privacy(page):
     location.select_option("show")
 
 
-def customize_layout(page):
+def check_inline_text(page):
+    first = page.get_by_role("textbox", name="Line 1 text")
+    second = page.get_by_role("textbox", name="Line 2 text")
+    details = page.locator("#details")
+    state = page.locator("#state")
+    first.fill("with friends")
+    expect(details).to_have_text("Piloting MISC Prospector with friends")
+    first.press("Enter")
+    page.get_by_role("button", name="Edit text with friends").click()
+    first.fill("<b>solo</b>")
+    expect(details).to_have_text("Piloting MISC Prospector <b>solo</b>")
+    expect(details.locator("b")).to_have_count(0)
+    first.press("Escape")
+    expect(details).to_have_text("Piloting MISC Prospector with friends")
+    second.press("Home")
+    second.fill("Flying near")
+    expect(state).to_have_text("Flying near Stanton / Crusader / Orison")
+    first.click()
+    page.get_by_role("button", name="Edit text Flying near").click()
+    second.fill("")
+    second.press("Enter")
+    expect(state).to_have_text("Stanton / Crusader / Orison")
+    page.get_by_role("button", name="Remove with friends").click()
+    first.fill("   ")
+    first.press("Enter")
+    expect(page.locator(".literal")).to_have_count(0)
+    page.get_by_role("button", name="Remove Ship", exact=True).click()
+    first.fill("On patrol")
+    expect(details).to_have_text("On patrol")
+    first.fill("")
+    first.press("Enter")
+    page.get_by_role("button", name="CrimeStat", exact=True).click()
+    expect(details).to_have_text("0")
+    page.locator("#reset").click()
+    expect(details).to_have_text("Piloting MISC Prospector")
+
+
+def customize_layout(page, screenshots):
     page.get_by_role("button", name="Shields", exact=True).drag_to(page.locator(".drop").first)
     expect(page.locator("#details")).to_have_text("Piloting MISC Prospector · 98%")
+    first = page.get_by_role("textbox", name="Line 1 text")
+    first.press("ArrowLeft")
+    first.fill("with shields at")
+    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector with shields at 98%")
+    first.press("Escape")
+    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector · 98%")
+    first.press("End")
+    second = page.get_by_role("textbox", name="Line 2 text")
     page.get_by_role("button", name="Line 2", exact=True).click()
-    page.locator("#add-text").click()
-    page.locator("#text-input").fill("Exploring")
-    page.locator("#apply-text").click()
+    expect(second).to_be_focused()
+    second.fill("Exploring")
+    second.press("Enter")
     page.locator(".drop .literal").press("ArrowLeft")
     page.locator("#location_detail").select_option("first_two")
     expect(page.locator("#state")).to_have_text("Exploring Stanton / Crusader")
+    capture_layout(page, screenshots, "custom-text.png")
+    first.fill("remaining")
     page.locator("#save").click()
     expect(page.locator("#notice")).to_have_text("Changes saved")
 
@@ -121,19 +184,21 @@ def main():
         browser = playwright.chromium.launch()
         with editor(browser, args.binary.resolve(), config_dir) as page:
             check_theme(page, args.screenshots)
-            check_privacy(page)
-            customize_layout(page)
+            check_privacy(page, args.screenshots)
+            check_inline_text(page)
+            customize_layout(page, args.screenshots)
 
         with editor(browser, args.binary.resolve(), config_dir) as page:
             expect(page.locator("#theme")).to_have_value("dark")
             expect(page.locator("html")).to_have_css("color-scheme", "dark")
             expect(page.locator("#state")).to_have_text("Exploring Stanton / Crusader")
+            expect(page.locator("#details")).to_have_text("Piloting MISC Prospector · 98% remaining")
             page.set_viewport_size({"width": 320, "height": 640})
             expect(page.locator("#theme")).to_be_visible()
             expect(page.locator("#activity")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser.close()
-    print("Passed theme, privacy, pill editing, restart and narrow layout checks.")
+    print("Passed theme, privacy, direct typing, pill editing, restart and narrow layout checks.")
 
 
 if __name__ == "__main__":

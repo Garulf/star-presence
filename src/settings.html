@@ -64,7 +64,9 @@ p,small,.text{color:var(--muted)}
 .line-label{color:var(--muted);min-width:50px}
 .line{display:flex;gap:12px;align-items:center}
 .line+.line{margin-top:12px}
-.drop{display:flex;align-items:center;flex-wrap:wrap;gap:7px;background:light-dark(#fafbfe,#151821);border:1.5px dashed light-dark(#cdd0df,#464d62);border-radius:10px;min-height:59px;flex:1;padding:10px;cursor:pointer;min-width:0}
+.drop{display:flex;align-items:center;flex-wrap:wrap;gap:7px;background:light-dark(#fafbfe,#151821);border:1.5px dashed light-dark(#cdd0df,#464d62);border-radius:10px;min-height:59px;flex:1;padding:10px;cursor:text;min-width:0}
+.drop:focus-within{border-style:solid;box-shadow:0 0 0 2px var(--selected)}
+.drop .line-input{flex:1 0 86px;min-width:0;width:0;border:0;background:transparent;font-size:13px;padding:6px 3px;outline:none;caret-color:var(--accent)}
 .line.active .line-label{color:var(--accent)}
 .line.active .drop,.drop.over{background:light-dark(#f7f6ff,#24213c);border-color:var(--focus)}
 .drop.over{box-shadow:0 0 0 3px var(--selected-border)}
@@ -123,7 +125,6 @@ h3{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px}
 .edit-text span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .edit-text svg{width:13px;height:13px}
 #add-text{color:var(--accent);margin-left:auto;min-height:36px;padding:7px 12px}
-#text-dialog small{display:block;margin:0 0 18px}
 .pill.selected{background:var(--subtle);border-color:var(--subtle);color:light-dark(#71758b,#9299b1)}
 .pill.before{box-shadow:-4px 0 var(--accent)}
 .remove{width:19px;height:19px;border-radius:50%;color:inherit;margin-left:1px}
@@ -205,7 +206,7 @@ a{color:var(--accent)}
 </header></nav>
 <main>
   <div class="heading">
-    <div><h1>Rich Presence</h1><p>Drag fields onto a line, or select a line and click a field.</p></div>
+    <div><h1>Rich Presence</h1><p>Type on either line, or drag in fields to add live values.</p></div>
     <div class="actions">
       <button class="text" id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 .5 6"/></svg>Reset layout</button>
       <button class="button primary" id="save" disabled><svg><use href="#tick"/></svg>Save changes</button>
@@ -272,19 +273,8 @@ a{color:var(--accent)}
     <div class="tabbar" id="tabs" aria-label="Filter fields"></div>
     <div id="fields"></div>
   </section>
-  <footer class="row"><span>Only selected fields and your text are shared. Discord allows two lines of up to 128 characters each.</span></footer>
+  <footer class="row"><span>Typed text stays visible when you hide or redact fields. Discord allows up to 128 characters per line.</span></footer>
 </main>
-<dialog id="text-dialog" aria-labelledby="text-title">
-  <h2 id="text-title">Add text</h2>
-  <p>Drag this pill before or after a field to build a phrase.</p>
-  <label for="text-input">Custom text</label>
-  <input id="text-input" maxlength="128" placeholder="Exploring" autocomplete="off" required>
-  <small>Custom text stays visible when you hide or redact a field. Leave private information out.</small>
-  <div class="actions">
-    <button class="text" id="cancel-text">Cancel</button>
-    <button class="button primary" id="apply-text">Add text</button>
-  </div>
-</dialog>
 <dialog id="connection">
   <h2>Game &amp; Discord</h2>
   <p>In Star Citizen, enable <strong>Game Telemetry</strong> under Options → Comms, FOIP, VR &amp; Head Tracking. Copy the passphrase for this session.</p>
@@ -331,34 +321,61 @@ function activate(index) {
     row.querySelector('button').setAttribute('aria-pressed', i === active);
   });
 }
-function editText(line, item) {
-  const dialog = $('text-dialog'), input = $('text-input');
-  $('text-title').textContent = (item ? 'Edit text on line ' : 'Add text to line ') + (line + 1);
-  $('apply-text').textContent = item ? 'Update text' : 'Add text';
-  input.value = item?.text || '';
-  input.setCustomValidity('');
-  $('apply-text').onclick = () => {
-    const text = input.value.trim();
-    input.setCustomValidity(text ? '' : 'Enter some text.');
-    if (!input.reportValidity()) return;
-    dialog.close();
-    if (item) {
-      item.text = text;
-      render();
-    } else {
-      move({text}, line);
-    }
+function textEntry(line) {
+  const input = document.createElement('input');
+  input.className = 'line-input';
+  input.setAttribute('aria-label', 'Line ' + (line + 1) + ' text');
+  input.placeholder = 'Type here…';
+  input.autocomplete = 'off';
+  input.maxLength = 128;
+  input.onfocus = () => activate(line);
+  let original = '';
+
+  function sync() {
+    const text = input.value.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim();
+    input.item = text ? {text} : null;
+    config.lines[line] = [...input.parentElement.children].map(el => el.item).filter(Boolean);
+    preview();
+  }
+  function finish() {
+    if (input.item) input.before(pill(input.item, line));
+    input.item = null;
+    input.value = original = '';
+  }
+  input.edit = node => {
+    input.item = node.item;
+    input.value = original = node.item.text;
+    node.replaceWith(input);
+    input.focus();
+    input.select();
   };
-  dialog.showModal();
-  input.focus();
-  input.select();
+  input.oninput = sync;
+  input.onblur = finish;
+  input.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault();
+      if (e.key === 'Escape') {
+        input.value = original;
+        sync();
+      }
+      finish();
+      return;
+    }
+    if (input.value || original) return;
+    const drop = input.parentElement;
+    const next = input.nextElementSibling;
+    if (e.key === 'Home') drop.prepend(input);
+    else if (e.key === 'End') drop.querySelector('.add').before(input);
+    else if (e.key === 'ArrowLeft') input.previousElementSibling?.before(input);
+    else if (e.key === 'ArrowRight' && next?.item) next.after(input);
+    else return;
+    e.preventDefault();
+    input.focus();
+  };
+  return input;
 }
-$('add-text').onclick = () => editText(active);
-$('cancel-text').onclick = () => $('text-dialog').close();
-$('text-input').oninput = e => e.target.setCustomValidity('');
-$('text-input').onkeydown = e => {
-  if (e.key === 'Enter' && !e.isComposing) $('apply-text').click();
-};
+$('add-text').onclick = () => rows[active].querySelector('.line-input').focus();
 function move(id, line, before) {
   if (before === id) return;
   config.lines = config.lines.map(ids => ids.filter(key => key !== id));
@@ -386,7 +403,7 @@ function pill(field, line) {
   if (['ship','location'].includes(id)) p.innerHTML += icon(id);
   if (literal) {
     p.classList.add('literal');
-    const edit = button('', 'edit-text', () => editText(line, field));
+    const edit = button('', 'edit-text', () => rows[line].querySelector('.line-input').edit(p));
     edit.setAttribute('aria-label', 'Edit text ' + label);
     edit.innerHTML = '<span></span><svg viewBox="0 0 24 24"><path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4"/></svg>';
     edit.firstChild.textContent = label;
@@ -396,7 +413,7 @@ function pill(field, line) {
     const remove = button('', 'remove', e => {
       e.stopPropagation();
       move(id, null);
-      rows[line].querySelector('.add').focus();
+      rows[line].querySelector('.line-input').focus();
     });
     remove.innerHTML = icon('close');
     remove.setAttribute('aria-label', 'Remove ' + label);
@@ -427,12 +444,21 @@ function stopDrag() {
 document.addEventListener('dragend', () => { drag = null; stopDrag(); });
 rows.forEach((row, index) => {
   const drop = row.querySelector('.drop');
-  row.onclick = () => activate(index);
+  row.onclick = e => {
+    activate(index);
+    const entry = drop.querySelector('.line-input');
+    if (!entry) return;
+    if (e.target === drop) {
+      const next = insertBefore(e) || drop.querySelector('.add');
+      next.before(entry);
+      entry.focus();
+    } else if (e.target.matches('.line-label')) entry.focus();
+  };
   function insertBefore(e) {
-    const item = e.target.closest('.pill');
-    if (!item) return null;
-    const box = item.getBoundingClientRect();
-    return e.clientX < box.x + box.width / 2 ? item : item.nextElementSibling;
+    return [...drop.querySelectorAll('.pill')].find(item => {
+      const box = item.getBoundingClientRect();
+      return e.clientY < box.top || (e.clientY <= box.bottom && e.clientX < box.left + box.width / 2);
+    });
   }
   drop.ondragover = e => {
     if (!drag) return;
@@ -492,7 +518,7 @@ function render() {
     add.innerHTML = icon('plus');
     add.setAttribute('aria-label', 'Find a field for line ' + (index + 1));
     const items = config.lines[index].map(id => pill(typeof id === 'string' ? byId.get(id) : id, index));
-    row.querySelector('.drop').replaceChildren(...items, add);
+    row.querySelector('.drop').replaceChildren(...items, textEntry(index), add);
   });
   for (const el of privacy) {
     el.value = config[el.id];
