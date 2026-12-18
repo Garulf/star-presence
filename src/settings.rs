@@ -13,6 +13,15 @@ use crate::fields;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Visibility {
     #[default]
     Show,
@@ -63,6 +72,8 @@ impl From<&str> for Pill {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub app_id: Option<String>,
+    #[serde(default)]
+    pub theme: Theme,
     pub lines: [Vec<Pill>; 2],
     #[serde(default)]
     pub ship_visibility: Visibility,
@@ -78,6 +89,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             app_id: None,
+            theme: Theme::System,
             lines: [vec!["ship".into()], vec!["location".into()]],
             ship_visibility: Visibility::Show,
             location_visibility: Visibility::Show,
@@ -164,6 +176,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_defaults_to_system_and_survives_restart() {
+        let mut settings: Settings = serde_json::from_str(r#"{"lines":[["ship"],[]]}"#).unwrap();
+        assert_eq!(settings.theme, Theme::System);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for theme in [Theme::Dark, Theme::Light, Theme::System] {
+            settings.theme = theme;
+            settings.save(&path).unwrap();
+            assert_eq!(Settings::load(&path).unwrap(), settings);
+        }
+        assert!(
+            serde_json::from_str::<Settings>(r#"{"lines":[[],[]],"theme":"unknown"}"#).is_err()
+        );
+    }
 
     #[test]
     fn old_layouts_default_to_full_location_and_custom_labels_persist() {
