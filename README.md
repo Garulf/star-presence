@@ -39,7 +39,7 @@ chmod +x ./star-presence
 ./star-presence --dry-run --settings
 ```
 
-The browser opens to **Rich Presence**. An **Example** badge means the editor is using sample values. No game, Discord account or passphrase is needed to try this layout. Keep the terminal open while you edit. Press **Ctrl+C** to quit.
+The browser opens to **Rich Presence**. The **Example** badge means you can try the editor without a game, Discord account or passphrase. The green playtime is an example and disappears when live telemetry arrives. Star Presence sends no timer to Discord. Keep the terminal open while you edit. Press **Ctrl+C** to quit.
 
 ## Make it yours
 
@@ -54,7 +54,7 @@ Try building this two-line activity with the default layout.
 
 Click a field to add it to the selected line, or focus a pill and use the arrow keys to move it. Click the pencil to change your text. **Reset layout** restores the two default pills and keeps your privacy choices.
 
-The picker includes **179 telemetry fields** plus **Ship** and **Location**. Search by name, group or API path. Each line holds up to 128 characters. Missing fields drop out, and a line with fewer than two characters disappears. If only the second line remains, it moves up.
+The picker includes **179 telemetry fields** plus **Ship** and **Location**. Search by name, group or API path. Each line holds up to 128 characters. If the preview shortens a line, click it or focus it with **Tab** to read the full text. Missing fields drop out, and a line with fewer than two characters disappears. If only the second line remains, it moves up.
 
 ## Control what people see
 
