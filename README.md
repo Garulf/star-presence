@@ -15,16 +15,26 @@
 
 Start with your ship and location. Drag in shields, speed or fuel, add a few words of your own, and watch the preview update as you edit. The editor runs locally in your browser. You can try it with sample data before you launch the game.
 
-![Star Presence settings with Ship on line one, Location on line two, a sample Discord preview and a searchable field picker](assets/screenshots/settings.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/settings-dark.png">
+  <img src="assets/screenshots/settings.png" alt="Star Presence settings with Ship on line one, Location on line two, a sample Discord preview and a searchable field picker">
+</picture>
 
 > [!IMPORTANT]
 > **Start in local preview mode.** Section 5 of the [Star Citizen Developer Terms](proto/StarCitizen-Developer-Terms.txt) requires explicit documentation and player opt-in for transfers off the device. We have not found permission for Discord sharing in CIG's telemetry documentation. Keep `--dry-run` enabled for live game data unless CIG expressly permits that use. The screenshots use sample values.
 
 ## Try it locally
 
-1. Sign in to GitHub and open <https://github.com/Garulf/star-presence/actions/workflows/ci.yml>. Select the latest successful run on `main`.
-2. Under **Artifacts**, download `star-presence-Windows-x86_64` or `star-presence-Linux-x86_64` and extract the ZIP. You can also [build it yourself](#build-from-source).
-3. Open a terminal in the extracted folder and run the command for your system.
+Download the latest release for your computer. Each archive includes the executable, this guide and the telemetry notices.
+
+| System | Download |
+| --- | --- |
+| Windows x86-64 | [star-presence-windows-x86_64.zip](https://github.com/Garulf/star-presence/releases/latest/download/star-presence-windows-x86_64.zip) |
+| Linux x86-64 | [star-presence-linux-x86_64.tar.gz](https://github.com/Garulf/star-presence/releases/latest/download/star-presence-linux-x86_64.tar.gz) |
+
+[SHA-256 checksums](https://github.com/Garulf/star-presence/releases/latest/download/SHA256SUMS) · [Release notes](https://github.com/Garulf/star-presence/releases/latest) · [Build from source](#build-from-source)
+
+Extract the archive, open a terminal in the extracted folder and run the command for your system.
 
 **Windows · PowerShell**
 
@@ -42,6 +52,10 @@ chmod +x ./star-presence
 The browser opens to **Rich Presence**. The **Example** badge means you can try the editor without a game, Discord account or passphrase. The green playtime is an example and disappears when live telemetry arrives. Star Presence sends no timer to Discord. Keep the terminal open while you edit. Press **Ctrl+C** to quit.
 
 ## Make it yours
+
+Use the **Theme** menu next to **Game & Discord** to switch between **System**, **Light** and **Dark**. System follows your device as it changes. Choose **Save changes** to keep your preference the next time you launch the app. The Discord card stays charcoal in both themes.
+
+[View light mode](assets/screenshots/settings.png) · [View dark mode](assets/screenshots/settings-dark.png)
 
 Try building this two-line activity with the default layout.
 
@@ -117,7 +131,7 @@ Only use Discord output where the transfer is expressly permitted. Without `--dr
 | `--app-id ID` | Override the saved Discord Application ID. The environment variable `DISCORD_APPLICATION_ID` also works. |
 | `--port PORT` | Change the game service port. The default is `127.0.0.1:2942`. |
 
-The settings file contains your layout, typed text, privacy choices and any saved Application ID. Quit and delete it to start fresh.
+The settings file contains your theme, layout, typed text, privacy choices and any saved Application ID. Quit and delete it to start fresh.
 
 - Windows: `%APPDATA%\star-presence\settings.json`
 - Linux: `$XDG_CONFIG_HOME/star-presence/settings.json`, normally `~/.config/star-presence/settings.json`
@@ -147,7 +161,17 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-On Linux, run `uv run tests/bridge.py target/release/star-presence` after building. It uses simulated game and Discord endpoints to check updates, privacy, reconnection and clearing. No live accounts are needed.
+On Linux, run the integration tests after building. They use simulated game and Discord endpoints, an isolated settings directory and headless Chromium. No live accounts are needed.
+
+```sh
+uv run tests/bridge.py target/release/star-presence
+uv run --with-requirements tests/settings_ui.py playwright install --with-deps --only-shell chromium
+uv run tests/settings_ui.py target/release/star-presence
+```
+
+The editor test checks system and manual themes, privacy, drag-and-drop, custom text, settings after restart and a narrow screen. Add `--screenshots assets/screenshots` to the last command to refresh both theme screenshots.
+
+GitHub Actions runs formatting, Clippy and Rust tests on Windows and Linux for pushes and pull requests. Linux also runs the integration tests. To publish a release, push an annotated tag such as `v0.4.0` matching the package version. Once both platforms pass, the workflow publishes their tested archives and `SHA256SUMS`, using the tag message as release notes.
 
 The picker derives its fields from [the bundled schema](proto/telemetry.proto) for PTU `5.0.205.26720`. New game patches can change which fields are available. The client subscribes only to `TelemetryStream`.
 
