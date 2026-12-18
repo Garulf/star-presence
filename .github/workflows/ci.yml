@@ -21,8 +21,14 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
       - if: runner.os == 'Linux'
         run: uv run tests/bridge.py target/release/star-presence
+      - name: Package the executable, illustrated guide and notices
+        shell: bash
+        run: |
+          mkdir -p target/package
+          cp "target/release/star-presence${{ runner.os == 'Windows' && '.exe' || '' }}" target/package/
+          cp -R README.md assets proto target/package/
       - uses: actions/upload-artifact@v7
         with:
           name: star-presence-${{ runner.os }}-x86_64
-          path: target/release/star-presence${{ runner.os == 'Windows' && '.exe' || '' }}
+          path: target/package/
           if-no-files-found: error
