@@ -3,11 +3,12 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{Arc, LazyLock, Mutex},
 };
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::fields;
 
@@ -27,6 +28,14 @@ pub enum Visibility {
     Show,
     Redact,
     Hide,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Privacy {
+    #[serde(rename = "ship_visibility")]
+    pub ship: Visibility,
+    #[serde(rename = "location_visibility")]
+    pub location: Visibility,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -106,6 +115,24 @@ pub fn config_path() -> Result<PathBuf> {
         .join("settings.json"))
 }
 
+pub fn lock_instance(path: &Path) -> Result<fs::File> {
+    let folder = path.parent().context("Missing settings directory")?;
+    fs::create_dir_all(folder)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(folder.join("star-presence.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(fs::TryLockError::WouldBlock) => {
+            anyhow::bail!("Star Presence is already running. Use Open settings on its tray icon.")
+        }
+        Err(fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
 pub fn application_id(id: &str) -> Result<String, String> {
     if id.bytes().all(|b| b.is_ascii_digit()) && id.parse::<u64>().is_ok_and(|n| n != 0) {
         Ok(id.to_owned())
@@ -115,6 +142,18 @@ pub fn application_id(id: &str) -> Result<String, String> {
 }
 
 impl Settings {
+    pub fn privacy(&self) -> Privacy {
+        Privacy {
+            ship: self.ship_visibility,
+            location: self.location_visibility,
+        }
+    }
+
+    pub fn needs_location_label(&self) -> bool {
+        self.location_detail == LocationDetail::Custom
+            && self.location_text.trim().chars().count() < 2
+    }
+
     pub fn validate(&self) -> Result<()> {
         static IDS: LazyLock<HashSet<String>> =
             LazyLock::new(|| fields::catalog().into_iter().map(|f| f.id).collect());
@@ -126,14 +165,10 @@ impl Settings {
                 && !self.location_text.contains(char::is_control),
             "Use one line of up to 128 characters for the location label."
         );
-        if self.location_detail == LocationDetail::Custom
-            && self.location_visibility == Visibility::Show
-        {
-            ensure!(
-                self.location_text.trim().chars().count() >= 2,
-                "Enter at least two characters for the location label."
-            );
-        }
+        ensure!(
+            self.location_visibility != Visibility::Show || !self.needs_location_label(),
+            "Enter at least two characters for the location label."
+        );
         let mut selected = HashSet::new();
         for pill in self.lines.iter().flatten() {
             match pill {
@@ -173,9 +208,74 @@ impl Settings {
     }
 }
 
+pub struct Store {
+    path: PathBuf,
+    settings: watch::Sender<Settings>,
+    saving: Mutex<()>,
+}
+
+impl Store {
+    pub fn new(path: PathBuf, settings: Settings) -> Arc<Self> {
+        Arc::new(Self {
+            path,
+            settings: watch::Sender::new(settings),
+            saving: Mutex::new(()),
+        })
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Settings> {
+        self.settings.subscribe()
+    }
+
+    pub fn current(&self) -> watch::Ref<'_, Settings> {
+        self.settings.borrow()
+    }
+
+    pub async fn edit(
+        self: &Arc<Self>,
+        expected: Option<Privacy>,
+        change: impl FnOnce(&mut Settings) + Send + 'static,
+    ) -> Result<bool> {
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _guard = store
+                .saving
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Settings lock failed"))?;
+            let mut settings = store.current().clone();
+            if expected.is_some_and(|privacy| privacy != settings.privacy()) {
+                return Ok(false);
+            }
+            change(&mut settings);
+            settings.validate()?;
+            settings.save(&store.path)?;
+            store.settings.send_replace(settings);
+            Ok(true)
+        })
+        .await
+        .context("Could not finish saving settings")?
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_publisher_can_use_the_same_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let instance = lock_instance(&path).unwrap();
+        Settings::default().save(&path).unwrap();
+        assert!(
+            lock_instance(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("already running")
+        );
+        drop(instance);
+        lock_instance(&path).unwrap();
+    }
 
     #[test]
     fn theme_defaults_to_system_and_survives_restart() {

@@ -78,7 +78,7 @@ def change_layout(url, **settings):
 
 async def exercise(binary, root, port, game, peers):
     process = await asyncio.create_subprocess_exec(
-        binary, "--port", str(port), "--app-id", APP_ID,
+        binary, "--no-tray", "--port", str(port), "--app-id", APP_ID,
         env={**os.environ, "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root},
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     )
@@ -116,10 +116,17 @@ async def exercise(binary, root, port, game, peers):
             change_layout, url, location_detail="first", location_visibility="redact",
             ship_visibility="hide",
         )
-        await expect_activity(second, process.pid, {"type": 0, "details": "Location redacted"})
-        await game.stop(0)
-        await expect_activity(second, process.pid, None)
+        async with asyncio.timeout(3):
+            await expect_activity(second, process.pid, {"type": 0, "details": "Location redacted"})
+            await asyncio.to_thread(change_layout, url, location_visibility="hide", ship_visibility="hide")
+            await expect_activity(second, process.pid, None)
         second[1].close()
+        await asyncio.to_thread(change_layout, url, lines=[["ship"], ["location"]])
+        restored = await connect(peers)
+        await expect_activity(restored, process.pid, DEFAULT)
+        await game.stop(0)
+        await expect_activity(restored, process.pid, None)
+        restored[1].close()
     finally:
         if process.returncode is None:
             process.kill()

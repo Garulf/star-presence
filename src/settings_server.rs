@@ -1,38 +1,32 @@
-use std::{net::Ipv4Addr, path::PathBuf, sync::Arc};
+use std::{net::Ipv4Addr, sync::Arc};
 
 use anyhow::{Context, Result};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 use serde_json::{Value, json};
-use tokio::{
-    net::TcpListener,
-    sync::{Mutex, watch},
-};
+use tokio::{net::TcpListener, sync::watch};
 
 use crate::{
     example, fields,
     presence::Presence,
-    settings::Settings,
+    settings::{Settings, Store},
     telemetry::{self, Authorization, Frame},
 };
 
 struct App {
-    settings: watch::Sender<Settings>,
-    path: PathBuf,
+    settings: Arc<Store>,
     frame: watch::Receiver<Option<Frame>>,
     authorization: watch::Sender<Option<Authorization>>,
-    saving: Mutex<()>,
 }
 
 pub async fn start(
-    settings: watch::Sender<Settings>,
-    path: PathBuf,
+    settings: Arc<Store>,
     frame: watch::Receiver<Option<Frame>>,
     authorization: watch::Sender<Option<Authorization>>,
 ) -> Result<String> {
@@ -49,10 +43,8 @@ pub async fn start(
         .route(&format!("{base}telemetry"), post(set_telemetry))
         .with_state(Arc::new(App {
             settings,
-            path,
             frame,
             authorization,
-            saving: Mutex::new(()),
         }))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(host, local_only));
@@ -98,7 +90,7 @@ async fn local_only(State(host): State<String>, request: Request, next: Next) ->
 
 async fn config(State(app): State<Arc<App>>) -> Json<Value> {
     Json(json!({
-        "settings": app.settings.borrow().clone(),
+        "settings": app.settings.current().clone(),
         "fields": fields::catalog(),
     }))
 }
@@ -135,24 +127,35 @@ async fn preview(
         frame.as_ref().unwrap_or_else(|| example::frame()),
         &settings,
     );
-    Ok(Json(json!({"live": frame.is_some(), "activity": activity})))
+    Ok(Json(json!({
+        "live": frame.is_some(),
+        "activity": activity,
+        "privacy": app.settings.current().privacy(),
+    })))
 }
 
 async fn save(
     State(app): State<Arc<App>>,
+    headers: HeaderMap,
     Json(settings): Json<Settings>,
 ) -> Result<StatusCode, HttpError> {
     validate(&settings)?;
-    tokio::task::spawn_blocking(move || {
-        let _guard = app.saving.blocking_lock();
-        settings.save(&app.path)?;
-        app.settings.send_replace(settings);
-        Ok(())
-    })
-    .await
-    .context("Could not finish saving settings")
-    .and_then(|result| result)
-    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+    let expected = headers
+        .get("x-saved-privacy")
+        .map(|value| serde_json::from_slice(value.as_bytes()))
+        .transpose()
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid privacy values.".into()))?;
+    let saved = app
+        .settings
+        .edit(expected, move |current| *current = settings)
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")))?;
+    if !saved {
+        return Err((
+            StatusCode::CONFLICT,
+            "Privacy changed. Review the updated choices and save again.".into(),
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -184,12 +187,13 @@ mod tests {
 
     #[tokio::test]
     async fn preview_is_private_and_only_saving_publishes_settings() {
-        let (tx, rx) = watch::channel(Settings::default());
         let (feed, frame) = watch::channel(None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         let (auth_tx, auth_rx) = watch::channel(None);
-        let url = start(tx, path.clone(), frame, auth_tx).await.unwrap();
+        let store = Store::new(path.clone(), Settings::default());
+        let rx = store.subscribe();
+        let url = start(store.clone(), frame, auth_tx).await.unwrap();
         let (_, token) = url.trim_end_matches('/').rsplit_once('/').unwrap();
         assert_eq!(token.len(), 32);
         let public = url.replace(token, "wrong");
@@ -258,6 +262,23 @@ mod tests {
         );
         assert!(rx.has_changed().unwrap());
         assert!(path.is_file());
+        store
+            .edit(None, |settings| {
+                settings.ship_visibility = crate::settings::Visibility::Hide
+            })
+            .await
+            .unwrap();
+        let stale =
+            "X-Saved-Privacy: {\"ship_visibility\":\"show\",\"location_visibility\":\"show\"}\r\n";
+        assert!(
+            request(&url, "PUT", "config", stale, &body)
+                .await
+                .starts_with("HTTP/1.1 409")
+        );
+        assert_eq!(
+            Settings::load(&path).unwrap().ship_visibility,
+            crate::settings::Visibility::Hide
+        );
         assert!(
             !std::fs::read_to_string(path)
                 .unwrap()

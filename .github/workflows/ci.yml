@@ -39,6 +39,9 @@ jobs:
       - name: Exercise telemetry and Discord IPC
         if: runner.os == 'Linux'
         run: uv run tests/bridge.py target/release/star-presence
+      - name: Exercise the tray on a private D-Bus session
+        if: runner.os == 'Linux'
+        run: uv run tests/tray.py target/release/star-presence
       - name: Test themes, privacy and layout editing in Chromium
         if: runner.os == 'Linux'
         run: |

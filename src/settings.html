@@ -291,7 +291,7 @@ a{color:var(--accent)}
 const $ = id => document.getElementById(id);
 const rows = [...document.querySelectorAll('.line')];
 const privacy = [...document.querySelectorAll('.privacy select')];
-let config, saved, catalog, byId, active = 0, tab = 'Popular', drag, revision = 0, timer;
+let config, saved, catalog, byId, active = 0, tab = 'Popular', drag, revision = 0, timer, saving = false;
 const categories = {
   Popular: [], Ship: ['vehicle'], Pilot: ['actor'], Weapons: ['weapons','turret'],
   Game: ['game','header'], Other: ['events','force_feedback'], All: []
@@ -520,6 +520,13 @@ function render() {
     const items = config.lines[index].map(id => pill(typeof id === 'string' ? byId.get(id) : id, index));
     row.querySelector('.drop').replaceChildren(...items, textEntry(index), add);
   });
+  renderPrivacy();
+  $('save').disabled = false;
+  $('add-text').disabled = false;
+  renderFields();
+  preview();
+}
+function renderPrivacy() {
   for (const el of privacy) {
     el.value = config[el.id];
     el.classList.toggle('private', el.value !== 'show');
@@ -528,14 +535,17 @@ function render() {
   $('location_detail').disabled = config.location_visibility !== 'show';
   $('location_text').hidden = config.location_detail !== 'custom' || $('location_detail').disabled;
   $('location_text').value = config.location_text;
-  $('save').disabled = false;
-  $('add-text').disabled = false;
-  renderFields();
-  preview();
 }
-async function request(route, data, method='POST') {
+function syncPrivacy(current) {
+  if (privacy.every(({id}) => saved[id] === current[id])) return false;
+  for (const {id} of privacy) saved[id] = config[id] = current[id];
+  renderPrivacy();
+  if (!$('notice').textContent.startsWith('Save failed.')) notify('Privacy updated from Star Presence');
+  return true;
+}
+async function request(route, data, method='POST', headers={}) {
   const r = await fetch(route, data ? {
-    method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+    method, headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(data)
   } : {});
   if (!r.ok) throw new Error((await r.text()).slice(0,240) || 'Could not reach Star Presence.');
   return r.status === 204 ? null : r.json();
@@ -554,6 +564,7 @@ function showPreview(source, lines, caption, empty = 'No activity to share') {
   }
 }
 async function preview() {
+  if (saving) return;
   const serial = ++revision;
   const text = $('location_text');
   text.setCustomValidity(!text.hidden && Array.from(text.value.trim()).length < 2 ?
@@ -563,8 +574,9 @@ async function preview() {
     return;
   }
   try {
-    const {live, activity} = await request('preview', {...config, app_id:null});
+    const {live, activity, privacy:current} = await request('preview', {...config, app_id:null});
     if (serial !== revision) return;
+    if (syncPrivacy(current)) return preview();
     const lines = [activity?.details, activity?.state].filter(Boolean);
     showPreview(live ? 'Live' : 'Example', lines, !lines.length ? 'No visible fields available' :
       live ? 'Using local game data' : 'Sample values until telemetry is available');
@@ -574,15 +586,21 @@ async function preview() {
   }
 }
 async function save(next) {
-  if (!$('location_text').reportValidity()) return false;
+  if (saving || !$('location_text').reportValidity()) return false;
+  saving = true;
+  revision++;
   try {
-    await request('config', next, 'PUT');
+    const expected = Object.fromEntries(privacy.map(({id}) => [id, saved[id]]));
+    await request('config', next, 'PUT', {'X-Saved-Privacy':JSON.stringify(expected)});
     saved = structuredClone(next);
     notify('Changes saved');
     return true;
   } catch (err) {
     notify('Save failed. ' + err.message);
     return false;
+  } finally {
+    saving = false;
+    preview();
   }
 }
 $('setup').onclick = () => {
@@ -658,6 +676,14 @@ async function init() {
     }));
   }
   render();
+  if (location.hash === '#location-label' && config.location_detail === 'custom') {
+    config.location_visibility = 'show';
+    renderPrivacy();
+    preview();
+    $('location_text').focus();
+    notify('Enter a custom label and save to show your location.');
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) preview(); });
   setInterval(() => { if (!document.hidden) preview(); }, 2500);
 }
 init().catch(e => showPreview('Offline', [], e.message, 'Settings unavailable'));

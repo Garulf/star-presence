@@ -6,7 +6,7 @@ use tokio::{
     time::{Instant, sleep, sleep_until, timeout},
 };
 
-use crate::{RETRY, discord::Discord, presence::Presence};
+use crate::{RETRY, discord::Discord, presence::Presence, settings::Privacy};
 
 const IPC_TIMEOUT: Duration = Duration::from_secs(4);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(5);
@@ -15,6 +15,7 @@ const UPDATE_INTERVAL: Duration = Duration::from_secs(5);
 pub struct Update {
     pub app_id: String,
     pub presence: Presence,
+    pub privacy: Privacy,
 }
 
 pub async fn publish(mut rx: watch::Receiver<Option<Update>>) {
@@ -47,7 +48,7 @@ async fn connected(
     let mut discord = timeout(IPC_TIMEOUT, Discord::connect(app_id))
         .await
         .context("handshake timed out")??;
-    let mut sent = None;
+    let mut sent: Option<Update> = None;
     let mut next_update = Instant::now();
     while rx.has_changed().is_ok() {
         let Some(current) = rx.borrow_and_update().clone() else {
@@ -56,8 +57,13 @@ async fn connected(
         if current.app_id != app_id {
             break;
         }
-        let changed = sent.as_ref() != Some(&current.presence);
-        if changed && Instant::now() >= next_update {
+        let changed = sent
+            .as_ref()
+            .is_none_or(|last| last.presence != current.presence);
+        let privacy_changed = sent
+            .as_ref()
+            .is_some_and(|last| last.privacy != current.privacy);
+        if changed && (privacy_changed || Instant::now() >= next_update) {
             timeout(
                 IPC_TIMEOUT,
                 discord.set_activity(&current.presence.details, current.presence.state.as_deref()),
@@ -68,7 +74,7 @@ async fn connected(
                 eprintln!("Sharing activity on Discord.");
             }
             last_error.clear();
-            sent = Some(current.presence);
+            sent = Some(current);
             next_update = Instant::now() + UPDATE_INTERVAL;
             continue;
         }

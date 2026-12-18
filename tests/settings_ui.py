@@ -20,7 +20,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 def editor(browser, binary, config_dir):
     with socket.socket() as reserved:
         reserved.bind(("127.0.0.1", 0))
-        command = [binary, "--dry-run", "--port", str(reserved.getsockname()[1])]
+        command = [binary, "--dry-run", "--no-tray", "--port", str(reserved.getsockname()[1])]
         env = {**os.environ, "XDG_CONFIG_HOME": config_dir}
         with subprocess.Popen(command, env=env, stderr=subprocess.PIPE, text=True) as app:
             try:
@@ -149,6 +149,60 @@ def check_inline_text(page):
     expect(details).to_have_text("Piloting MISC Prospector")
 
 
+def check_external_privacy(page):
+    endpoint = page.url + "config"
+    settings = page.request.get(endpoint).json()["settings"]
+    first = page.get_by_role("textbox", name="Line 1 text")
+    first.fill("with friends")
+    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector with friends")
+    hidden = dict(settings, ship_visibility="hide", location_visibility="redact")
+    assert page.request.put(endpoint, data=hidden).status == 204
+    expect(page.locator("#ship_visibility")).to_have_value("hide")
+    expect(page.locator("#location_visibility")).to_have_value("redact")
+    expect(first).to_be_focused()
+    expect(first).to_have_value("with friends")
+    expect(page.locator("#details")).to_have_text("with friends")
+    expect(page.locator("#state")).to_have_text("Location redacted")
+    first.press("Escape")
+    page.locator("#ship_visibility").select_option("show")
+    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector")
+    assert page.request.put(endpoint, data=dict(hidden, location_visibility="hide")).status == 204
+    expect(page.locator("#location_visibility")).to_have_value("hide")
+    expect(page.locator("#ship_visibility")).to_have_value("hide")
+    expect(page.locator("#activity")).to_be_hidden()
+    page.locator("#save").click()
+    expect(page.locator("#notice")).to_have_text("Changes saved")
+    assert page.request.get(endpoint).json()["settings"]["ship_visibility"] == "hide"
+
+    def change_during_save(route):
+        assert page.request.put(endpoint, data=settings).status == 204
+        route.continue_()
+
+    page.route("**/config", change_during_save, times=1)
+    page.locator("#save").click()
+    expect(page.locator("#notice")).to_contain_text("Privacy changed")
+    expect(page.locator("#ship_visibility")).to_have_value("show")
+    expect(page.locator("#location_visibility")).to_have_value("show")
+    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector")
+
+
+def check_incomplete_location(page):
+    endpoint = page.url + "config"
+    settings = page.request.get(endpoint).json()["settings"]
+    hidden = dict(settings, location_detail="custom", location_text="", location_visibility="hide")
+    assert page.request.put(endpoint, data=hidden).status == 204
+    tab = page.context.browser.new_page()
+    try:
+        tab.goto(page.url + "#location-label")
+        expect(tab.locator("#location_text")).to_be_focused()
+        expect(tab.locator("#empty-preview")).to_have_text("Check your location label")
+        assert page.request.get(endpoint).json()["settings"]["location_visibility"] == "hide"
+    finally:
+        tab.close()
+        assert page.request.put(endpoint, data=settings).status == 204
+    expect(page.locator("#location_visibility")).to_have_value("show")
+
+
 def customize_layout(page, screenshots):
     page.get_by_role("button", name="Shields", exact=True).drag_to(page.locator(".drop").first)
     expect(page.locator("#details")).to_have_text("Piloting MISC Prospector · 98%")
@@ -186,6 +240,8 @@ def main():
             check_theme(page, args.screenshots)
             check_privacy(page, args.screenshots)
             check_inline_text(page)
+            check_external_privacy(page)
+            check_incomplete_location(page)
             customize_layout(page, args.screenshots)
 
         with editor(browser, args.binary.resolve(), config_dir) as page:

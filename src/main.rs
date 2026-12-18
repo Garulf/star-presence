@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod discord;
 mod example;
 mod fields;
@@ -6,6 +8,7 @@ mod publisher;
 mod settings;
 mod settings_server;
 mod telemetry;
+mod tray;
 
 use std::{num::NonZeroU16, time::Duration};
 
@@ -13,7 +16,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use presence::Presence;
 use publisher::Update;
-use settings::Settings;
+use settings::{Settings, Store};
 use telemetry::{Authorization, Frame};
 use tokio::{
     sync::watch,
@@ -34,6 +37,10 @@ struct Options {
     #[arg(long)]
     settings: bool,
 
+    /// Run in the terminal without a system tray icon
+    #[arg(long)]
+    no_tray: bool,
+
     /// Print activity locally without connecting to Discord
     #[arg(long)]
     dry_run: bool,
@@ -43,27 +50,57 @@ struct Options {
     port: NonZeroU16,
 }
 
+fn main() -> Result<()> {
+    #[cfg(windows)]
+    let interactive = {
+        use windows_sys::Win32::System::Console::*;
+        unsafe {
+            if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+                AttachConsole(ATTACH_PARENT_PROCESS);
+            }
+            !GetStdHandle(STD_ERROR_HANDLE).is_null()
+        }
+    };
+    let result = run();
+    #[cfg(windows)]
+    if let Err(error) = &result
+        && !interactive
+    {
+        use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
+        let message: Vec<_> = format!("{error:#}").encode_utf16().chain([0]).collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                message.as_ptr(),
+                w!("Star Presence"),
+                MB_ICONERROR,
+            )
+        };
+    }
+    result
+}
+
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
+async fn run() -> Result<()> {
     let options = Options::parse();
     let path = settings::config_path()?;
+    let _instance = settings::lock_instance(&path)?;
     let settings =
         Settings::load(&path).with_context(|| format!("Could not load {}", path.display()))?;
     let needs_id = !options.dry_run && options.app_id.is_none() && settings.app_id.is_none();
-    let (config, changes) = watch::channel(settings);
+    let config = Store::new(path, settings);
+    let changes = config.subscribe();
     let (frames, latest) = watch::channel(None);
     let (updates, target) = watch::channel(None);
 
     let (auth, credentials) = watch::channel(None);
-    let url = settings_server::start(config, path, latest.clone(), auth).await?;
+    let url = settings_server::start(config.clone(), latest.clone(), auth).await?;
     eprintln!("Settings: {url}");
     if needs_id {
         eprintln!("Enter your Discord Application ID in Settings to start sharing.");
     }
-    if (options.settings || needs_id)
-        && let Err(err) = open::that_detached(&url)
-    {
-        eprintln!("Open the settings URL in your browser ({err}).");
+    if options.settings || needs_id {
+        tray::open_settings(&url);
     }
     if options.dry_run {
         eprintln!("Preview only. Discord is disabled.");
@@ -75,7 +112,8 @@ async fn main() -> Result<()> {
         tokio::select! {
             _ = follow_game(options.port.get(), frames, credentials) => Ok(()),
             _ = format_updates(latest, changes, updates, &options) => Ok(()),
-            result = tokio::signal::ctrl_c() => result,
+            result = tray::run(config, url, options.no_tray) => result,
+            result = tokio::signal::ctrl_c() => result.map_err(Into::into),
         }
     };
     let (result, ()) = tokio::join!(run, publisher::publish(target));
@@ -118,6 +156,7 @@ async fn format_updates(
             let next = activity.zip(app_id).map(|(presence, id)| Update {
                 app_id: id.clone(),
                 presence,
+                privacy: settings.privacy(),
             });
             if next != *updates.borrow() {
                 updates.send_replace(next);
