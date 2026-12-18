@@ -4,7 +4,7 @@ use crate::telemetry::{
 
 use crate::{
     fields,
-    settings::{LocationDetail, Settings, Visibility},
+    settings::{LocationDetail, Pill, Settings, Visibility},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -25,8 +25,10 @@ impl Presence {
             .lines
             .iter()
             .flatten()
-            .map(String::as_str)
-            .filter(|id| !matches!(*id, "ship" | "location"))
+            .filter_map(|pill| match pill {
+                Pill::Field(id) if !matches!(id.as_str(), "ship" | "location") => Some(id.as_str()),
+                _ => None,
+            })
             .collect();
         let mut values = if ids.is_empty() {
             Default::default()
@@ -36,36 +38,58 @@ impl Presence {
         let actor = frame.actor.as_ref().and_then(|frame| frame.state.as_ref());
         let mut redacted = std::collections::HashSet::new();
         let mut lines = settings.lines.iter().filter_map(|line| {
-            let parts: Vec<_> = line
-                .iter()
-                .filter_map(|id| {
-                    let value = match id.as_str() {
-                        "ship" => ship(frame, actor),
-                        "location" => location_label(actor?.location.as_ref(), settings),
-                        _ => values.remove(id).and_then(|v| label(&v)),
-                    }?;
-                    let (visibility, placeholder) = match fields::privacy_group(id) {
-                        Some("ship") => (settings.ship_visibility, "Ship redacted"),
-                        Some("location") => (settings.location_visibility, "Location redacted"),
-                        _ => return Some(value),
-                    };
-                    match visibility {
-                        Visibility::Show => Some(value),
-                        Visibility::Hide => None,
-                        Visibility::Redact => {
-                            redacted.insert(placeholder).then(|| placeholder.to_owned())
-                        }
+            compose_line(line, |id| {
+                let value = match id {
+                    "ship" => ship(frame, actor),
+                    "location" => location_label(actor?.location.as_ref(), settings),
+                    _ => values.remove(id).and_then(|v| label(&v)),
+                }?;
+                let (visibility, placeholder) = match fields::privacy_group(id) {
+                    Some("ship") => (settings.ship_visibility, "Ship redacted"),
+                    Some("location") => (settings.location_visibility, "Location redacted"),
+                    _ => return Some(value),
+                };
+                match visibility {
+                    Visibility::Show => Some(value),
+                    Visibility::Hide => None,
+                    Visibility::Redact => {
+                        redacted.insert(placeholder).then(|| placeholder.to_owned())
                     }
-                })
-                .collect();
-            let line = discord_text(parts.join(" · "));
-            (line.chars().count() >= 2).then_some(line)
+                }
+            })
         });
         Some(Self {
             details: lines.next()?,
             state: lines.next(),
         })
     }
+}
+
+fn compose_line(pills: &[Pill], mut render: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    let mut line = String::new();
+    let mut previous_field = false;
+    for pill in pills {
+        let part = match pill {
+            Pill::Text { text } => text.trim().to_owned(),
+            Pill::Field(id) => {
+                let Some(value) = render(id) else { continue };
+                value
+            }
+        };
+        let is_field = matches!(pill, Pill::Field(_));
+        if previous_field && is_field {
+            line.push_str(" · ");
+        } else if !line.is_empty()
+            && !part.starts_with([',', '.', '!', '?', ':', ';', ')', ']', '}'])
+            && !line.ends_with(['(', '[', '{'])
+        {
+            line.push(' ');
+        }
+        line.push_str(&part);
+        previous_field = is_field;
+    }
+    let line = discord_text(line);
+    (line.chars().count() >= 2).then_some(line)
 }
 
 fn ship(frame: &Frame, actor: Option<&ActorState>) -> Option<String> {
@@ -161,6 +185,73 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn text_pills_support_prefixes_suffixes_and_punctuation() {
+        let text = |value: &str| Pill::Text { text: value.into() };
+        let pills = [
+            text("Exploring"),
+            "location".into(),
+            text("with"),
+            text("friends"),
+            text("("),
+            "ship".into(),
+            text(")"),
+            text("!"),
+        ];
+        let result = compose_line(&pills, |field| match field {
+            "location" => Some("Orison".into()),
+            "ship" => Some("Aboard Gladius".into()),
+            _ => None,
+        });
+        assert_eq!(
+            result.as_deref(),
+            Some("Exploring Orison with friends (Aboard Gladius)!")
+        );
+        assert_eq!(
+            compose_line(&[text("Off duty"), "location".into()], |_| None).as_deref(),
+            Some("Off duty")
+        );
+    }
+
+    #[test]
+    fn custom_text_is_literal_and_shares_the_line_limit() {
+        let settings = Settings {
+            lines: [
+                vec![
+                    Pill::Text {
+                        text: "ship".into(),
+                    },
+                    "location".into(),
+                ],
+                vec![
+                    Pill::Text {
+                        text: "星".repeat(125),
+                    },
+                    Pill::Text {
+                        text: "away".into(),
+                    },
+                ],
+            ],
+            location_visibility: Visibility::Redact,
+            ..Default::default()
+        };
+        let mut frame = player(ActorState {
+            location: Some(Location {
+                hierarchy: vec![location("Orison")],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let rendered = Presence::from_frame(&frame, &settings).unwrap();
+        assert_eq!(rendered.details, "ship Location redacted");
+        assert_eq!(rendered.state.unwrap().chars().count(), 128);
+        frame.game = Some(GameFrame {
+            state: GameState::FrontEnd as i32,
+            ..Default::default()
+        });
+        assert_eq!(Presence::from_frame(&frame, &settings), None);
     }
 
     #[test]

@@ -47,10 +47,23 @@ impl LocationDetail {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Pill {
+    Field(String),
+    Text { text: String },
+}
+
+impl From<&str> for Pill {
+    fn from(id: &str) -> Self {
+        Self::Field(id.to_owned())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub app_id: Option<String>,
-    pub lines: [Vec<String>; 2],
+    pub lines: [Vec<Pill>; 2],
     #[serde(default)]
     pub ship_visibility: Visibility,
     #[serde(default)]
@@ -110,9 +123,19 @@ impl Settings {
             );
         }
         let mut selected = HashSet::new();
-        for id in self.lines.iter().flatten() {
-            ensure!(IDS.contains(id), "Unknown field {id}");
-            ensure!(selected.insert(id), "Duplicate field {id}");
+        for pill in self.lines.iter().flatten() {
+            match pill {
+                Pill::Field(id) => {
+                    ensure!(IDS.contains(id), "Unknown field {id}");
+                    ensure!(selected.insert(id), "Duplicate field {id}");
+                }
+                Pill::Text { text } => ensure!(
+                    !text.trim().is_empty()
+                        && !text.contains(char::is_control)
+                        && text.chars().count() <= 128,
+                    "Use one line of 1 to 128 characters for each text pill."
+                ),
+            }
         }
         Ok(())
     }
@@ -158,6 +181,21 @@ mod tests {
         let path = dir.path().join("layout.json");
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path).unwrap(), settings);
+    }
+
+    #[test]
+    fn text_pills_are_distinct_from_field_ids_and_allow_duplicates() {
+        let json = r#"{"lines":[["location",{"text":"ship"}],[{"text":"ship"}]]}"#;
+        let mut settings: Settings = serde_json::from_str(json).unwrap();
+        settings.validate().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap(), settings);
+        for text in [" ".into(), "a\nb".into(), "x".repeat(129)] {
+            settings.lines[1] = vec![Pill::Text { text }];
+            assert!(settings.validate().is_err());
+        }
     }
 
     #[test]

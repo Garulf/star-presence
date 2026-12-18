@@ -91,6 +91,12 @@ h3{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px}
 .grip{width:7px;height:13px;background:radial-gradient(circle,currentColor 1px,transparent 1.4px) 0 0 / 4px 4.5px;opacity:.47;flex:none}
 .drop .pill{background:#e9e6ff;border:1px solid #d7d2fe;color:#493ac1;min-height:35px;font-weight:600;padding:5px 8px 5px 10px}
 .drop .pill[data-category="location"]{background:#dcf4ed;border-color:#bde6db;color:#12715d}
+.drop .pill.literal{background:#fff1db;border-color:#f2d9b1;color:#86480e}
+.edit-text{min-width:0;text-align:left}
+.edit-text span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.edit-text svg{width:13px;height:13px}
+#add-text{color:var(--accent);margin-left:auto;min-height:36px;padding:7px 12px}
+#text-dialog small{display:block;margin:0 0 18px}
 .pill.selected{background:#f0f1f6;border-color:#edeef4;color:#85899e}
 .pill.before{box-shadow:-4px 0 var(--accent)}
 .remove{width:19px;height:19px;border-radius:50%;color:inherit;margin-left:1px}
@@ -127,7 +133,9 @@ a{color:var(--accent)}
   .line,.privacy{gap:8px}
   .privacy>span{display:none}
   .privacy{justify-content:space-between}
-  .fieldbar{align-items:stretch;flex-direction:column;gap:10px}
+  .fieldbar{flex-wrap:wrap;gap:10px}
+  .search{width:100%}
+  #add-text{padding:6px 9px}
   .search input{width:100%}
   .tabbar{gap:0 14px;padding-top:7px;flex-wrap:wrap}
   .tabbar button{padding:7px 0;font-size:12px}
@@ -199,13 +207,25 @@ a{color:var(--accent)}
   <section class="card library">
     <div class="fieldbar">
       <h2>Available fields <span class="count" id="count"></span></h2>
+      <button class="button" id="add-text" disabled><svg><use href="#plus"/></svg>Add text</button>
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="search" placeholder="Search fields" aria-label="Search fields"></label>
     </div>
     <div class="tabbar" id="tabs" aria-label="Filter fields"></div>
     <div id="fields"></div>
   </section>
-  <footer class="row"><span>Only selected fields are shared. Discord allows two lines of up to 128 characters each.</span></footer>
+  <footer class="row"><span>Only selected fields and your text are shared. Discord allows two lines of up to 128 characters each.</span></footer>
 </main>
+<dialog id="text-dialog" aria-labelledby="text-title">
+  <h2 id="text-title">Add text</h2>
+  <p>Drag this pill before or after a field to build a phrase.</p>
+  <label for="text-input">Custom text</label>
+  <input id="text-input" maxlength="128" placeholder="Exploring" autocomplete="off" required>
+  <small>Custom text stays visible when you hide or redact a field. Leave private information out.</small>
+  <div class="actions">
+    <button class="text" id="cancel-text">Cancel</button>
+    <button class="button primary" id="apply-text">Add text</button>
+  </div>
+</dialog>
 <dialog id="connection">
   <h2>Game &amp; Discord</h2>
   <p>In Star Citizen, enable <strong>Game Telemetry</strong> under Options → Comms, FOIP, VR &amp; Head Tracking. Copy the passphrase for this session.</p>
@@ -257,8 +277,36 @@ function activate(index) {
     row.querySelector('button').setAttribute('aria-pressed', i === active);
   });
 }
+function editText(line, item) {
+  const dialog = $('text-dialog'), input = $('text-input');
+  $('text-title').textContent = (item ? 'Edit text on line ' : 'Add text to line ') + (line + 1);
+  $('apply-text').textContent = item ? 'Update text' : 'Add text';
+  input.value = item?.text || '';
+  input.setCustomValidity('');
+  $('apply-text').onclick = () => {
+    const text = input.value.trim();
+    input.setCustomValidity(text ? '' : 'Enter some text.');
+    if (!input.reportValidity()) return;
+    dialog.close();
+    if (item) {
+      item.text = text;
+      render();
+    } else {
+      move({text}, line);
+    }
+  };
+  dialog.showModal();
+  input.focus();
+  input.select();
+}
+$('add-text').onclick = () => editText(active);
+$('cancel-text').onclick = () => $('text-dialog').close();
+$('text-input').oninput = e => e.target.setCustomValidity('');
+$('text-input').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) $('apply-text').click();
+};
 function move(id, line, before) {
-  if (!byId.has(id) || before === id) return;
+  if (before === id) return;
   config.lines = config.lines.map(ids => ids.filter(key => key !== id));
   if (line != null) {
     const dest = config.lines[line];
@@ -269,17 +317,27 @@ function move(id, line, before) {
   render();
 }
 function pill(field, line) {
-  const {id, label, privacy: category} = field;
+  const literal = typeof field.text === 'string';
+  const id = literal ? field : field.id;
+  const label = literal ? field.text : field.label;
   const inLine = line != null;
   const selected = !inLine && config.lines.some(row => row.includes(id));
   const p = inLine ? document.createElement('span') : button('', '', () => move(id, active));
   p.className = 'pill' + (selected ? ' selected' : '');
-  p.dataset.id = id;
-  p.dataset.category = category || '';
-  p.title = field.group + ' / ' + label + ' (' + id + ')';
+  p.item = id;
+  if (!literal) p.dataset.id = id;
+  p.dataset.category = field.privacy || '';
+  p.title = literal ? label : field.group + ' / ' + label + ' (' + id + ')';
   p.innerHTML = selected ? icon('tick') : '<span class="grip"></span>';
   if (['ship','location'].includes(id)) p.innerHTML += icon(id);
-  p.append(document.createTextNode(label));
+  if (literal) {
+    p.classList.add('literal');
+    const edit = button('', 'edit-text', () => editText(line, field));
+    edit.setAttribute('aria-label', 'Edit text ' + label);
+    edit.innerHTML = '<span></span><svg viewBox="0 0 24 24"><path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4"/></svg>';
+    edit.firstChild.textContent = label;
+    p.append(edit);
+  } else p.append(document.createTextNode(label));
   if (inLine) {
     const remove = button('', 'remove', e => {
       e.stopPropagation();
@@ -298,13 +356,13 @@ function pill(field, line) {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') move(id, e.key === 'ArrowUp' ? 0 : 1);
       if (e.key === 'ArrowLeft' && i > 0) move(id, line, ids[i-1]);
       if (e.key === 'ArrowRight') move(id, line, ids[i+2]);
-      document.querySelector('.drop [data-id="' + id + '"]').focus();
+      [...document.querySelectorAll('.drop .pill')].find(el => el.item === id)?.focus();
     };
   } else p.disabled = selected;
   p.draggable = !selected;
   p.ondragstart = e => {
     drag = id;
-    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.setData('text/plain', literal ? 'text' : id);
     e.dataTransfer.effectAllowed = 'move';
   };
   return p;
@@ -333,7 +391,7 @@ rows.forEach((row, index) => {
   drop.ondrop = e => {
     e.preventDefault();
     stopDrag();
-    if (drag) move(drag, index, insertBefore(e)?.dataset.id);
+    if (drag) move(drag, index, insertBefore(e)?.item);
     drag = null;
   };
 });
@@ -379,7 +437,7 @@ function render() {
     });
     add.innerHTML = icon('plus');
     add.setAttribute('aria-label', 'Find a field for line ' + (index + 1));
-    const items = config.lines[index].map(id => pill(byId.get(id), index));
+    const items = config.lines[index].map(id => pill(typeof id === 'string' ? byId.get(id) : id, index));
     row.querySelector('.drop').replaceChildren(...items, add);
   });
   for (const el of privacy) {
@@ -391,6 +449,7 @@ function render() {
   $('location_text').hidden = config.location_detail !== 'custom' || $('location_detail').disabled;
   $('location_text').value = config.location_text;
   $('save').disabled = false;
+  $('add-text').disabled = false;
   renderFields();
   preview();
 }
@@ -401,7 +460,8 @@ function example() {
     full:path, first:path.slice(0,1), first_two:path.slice(0,2), first_three:path.slice(0,3),
     last:path.slice(-1), jurisdiction:[], custom:[]
   }[config.location_detail];
-  return config.lines.map(line => line.map(id => {
+  function value(id) {
+    if (typeof id !== 'string') return id.text.trim();
     const field = byId.get(id);
     const kind = field.privacy;
     if (kind && config[kind + '_visibility'] === 'hide') return '';
@@ -419,7 +479,20 @@ function example() {
     }
     if (id.startsWith('actor.state.location.jurisdiction.') && config.location_detail === 'custom') return '';
     return examples[field.label] || field.label;
-  }).filter(Boolean).join(' · ')).filter(Boolean);
+  }
+  return config.lines.map(line => {
+    let result = '', previousField = false;
+    for (const item of line) {
+      const part = value(item);
+      if (!part) continue;
+      const isField = typeof item === 'string';
+      if (previousField && isField) result += ' · ';
+      else if (result && !',.!?:;)]}'.includes(part[0]) && !'([{'.includes(result.at(-1))) result += ' ';
+      result += part;
+      previousField = isField;
+    }
+    return Array.from(result).length >= 2 ? result : '';
+  }).filter(Boolean);
 }
 async function request(route, data, method='POST') {
   const r = await fetch(route, data ? {
