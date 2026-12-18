@@ -1,0 +1,18 @@
+[package]
+name = "star-presence"
+version = "0.1.0"
+edition = "2024"
+description = "Show your Star Citizen location and ship in Discord Rich Presence"
+publish = false
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+prost = "0.14"
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen"] }
+tonic-prost = "0.14"
+
+[profile.release]
+strip = true
