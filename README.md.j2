@@ -1,72 +1,175 @@
 {% extends "base.md.j2" %}
 {% block header %}
-# Star Presence
+<p align="center">
+  <img src="assets/icon.svg" alt="" width="72" height="72">
+</p>
+<h1 align="center">Star Presence</h1>
+<p align="center">
+  Build a two-line Discord Rich Presence for Star Citizen on Windows and Linux.
+</p>
+<p align="center">
+  <a href="#try-it-locally">Get started</a> ·
+  <a href="#make-it-yours">Layout editor</a> ·
+  <a href="#control-what-people-see">Privacy</a> ·
+  <a href="#build-from-source">Build from source</a>
+</p>
 
-Show your Star Citizen ship and location on your Discord profile. Star Presence runs on Windows and Linux and reads the game's local telemetry stream. The settings page runs on the same computer and opens in your browser.
+Start with your ship and location. Drag in shields, speed or fuel, add a few words of your own, and watch the preview update as you edit. The editor runs locally in your browser. You can try it with sample data before you launch the game.
+
+![Star Presence settings with Ship on line one, Location on line two, a sample Discord preview and a searchable field picker](assets/screenshots/settings.png)
+
+> [!IMPORTANT]
+> **Start in local preview mode.** Section 5 of the [Star Citizen Developer Terms](proto/StarCitizen-Developer-Terms.txt) requires explicit documentation and player opt-in for transfers off the device. We have not found permission for Discord sharing in CIG's telemetry documentation. Keep `--dry-run` enabled for live game data unless CIG expressly permits that use. The screenshots use sample values.
 {% endblock %}
+{% block badges %}{% endblock %}
+{% block screenshots %}{% endblock %}
 {% block install %}
-## Get started
+## Try it locally
 
-1. Extract the archive for your operating system. If building from source, install Rust with Cargo from <https://rustup.rs/> and run `cargo build --release --locked` from the project directory. The build needs no separate protobuf installation.
-2. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking**. Turn on **Game Telemetry** and copy the **Game Telemetry Passphrase**. Keep access local. You can also enable telemetry with the line below in `StarCitizen/PTU/user.cfg` (inside the game's prefix on Wine or Proton). Enter the universe.
-3. Open Discord desktop and enable activity sharing. Create a Discord application at <https://discord.com/developers/applications> and copy the **Application ID** from General Information. The application name supplies the title on Discord. You only need the numeric ID. Keep tokens and client secrets private.
-4. Launch the program and choose **Game & Discord**. Paste the passphrase for this session and the Application ID. Review the layout and privacy choices before saving. Keep the program running while you play. The app keeps the passphrase in memory and sends it only to the local telemetry service. Paste it again after starting the app or regenerating the passphrase. Older builds without a passphrase can leave it blank.
+1. Sign in to GitHub and open <https://github.com/Garulf/star-presence/actions/workflows/ci.yml>. Select the latest successful run on `main`.
+2. Under **Artifacts**, download `star-presence-Windows-x86_64` or `star-presence-Linux-x86_64` and extract the ZIP. You can also [build it yourself](#build-from-source).
+3. Open a terminal in the extracted folder and run the command for your system.
 
-```ini
-server.game.telemetry.enabled = 1
-```
-
-Run these commands from the extracted folder or, for a source build, from `target/release`. You can also double-click the Windows executable on first launch.
-
-**Windows** (PowerShell)
+**Windows · PowerShell**
 
 ```powershell
-.\star-presence.exe --settings
+.\star-presence.exe --dry-run --settings
 ```
 
 **Linux**
 
 ```sh
-./star-presence --settings
+chmod +x ./star-presence
+./star-presence --dry-run --settings
 ```
 
-Run the Linux binary and Discord as the same desktop user, outside the Wine or Proton prefix. The program checks native, Flatpak and Snap Discord sockets. The web version of Discord cannot receive local activity updates.
+The browser opens to **Rich Presence**. An **Example** badge means the editor is using sample values. No game, Discord account or passphrase is needed to try this layout. Keep the terminal open while you edit. Press **Ctrl+C** to quit.
+
+## Make it yours
+
+Try building this two-line activity with the default layout.
+
+![Ship and Shields produce “Piloting MISC Prospector · Shields 98%”. A text pill before Location produces “Exploring Stanton / Crusader”.](assets/screenshots/custom-text.png)
+
+1. Drag **Shields** after **Ship** on line 1. Adjacent game fields get a middle dot between them.
+2. Select **Line 2**, click **Add text**, and enter `Exploring`. Drag the new pill in front of **Location**.
+3. Set **Location detail** to **First two levels**. The preview now leaves out Orison.
+4. Choose **Save changes**. The layout persists between launches, including in preview mode.
+
+Click a field to add it to the selected line, or focus a pill and use the arrow keys to move it. Click the pencil to change your text. **Reset layout** restores the two default pills and keeps your privacy choices.
+
+The picker includes **179 telemetry fields** plus **Ship** and **Location**. Search by name, group or API path. Each line holds up to 128 characters. Missing fields drop out, and a line with fewer than two characters disappears. If only the second line remains, it moves up.
+
+## Control what people see
+
+Ship and location each have a **Show**, **Redact** and **Hide** setting. **Redact** replaces available values with one placeholder per category. **Hide** removes those values entirely.
+
+![The ship is redacted and the location is limited to the Stanton system](assets/screenshots/privacy.png)
+
+| Location detail | Example for a pilot in Orison |
+| --- | --- |
+| Full path (default) | `Stanton / Crusader / Orison` |
+| System only | `Stanton` |
+| First two levels | `Stanton / Crusader` |
+| First three levels | `Stanton / Crusader / Orison`, even when the path goes deeper |
+| Nearest place only | `Orison` |
+| Jurisdiction only | The jurisdiction reported by the game, when available |
+| Custom label | Your own phrase, such as `Out exploring` |
+
+**Custom text stays visible when a field is hidden.** Put a private location nickname in **Location detail → Custom label** if you want it to disappear with the location. Redaction and hiding take precedence over location detail.
+
+Ship privacy covers ship identity and seat name. Location privacy covers the location hierarchy, jurisdiction and quantum destination. Reducing location detail also limits raw place names and IDs, but a separate destination pill can still reveal your route. Check other fields such as player name, contracts and shard ID yourself.
 {% endblock %}
 {% block usage %}
-## Choose what to share
+## Connect the game
 
-The first run opens settings when an Application ID is missing. You can reopen the settings URL printed in the terminal while the app is running. Press Ctrl+C to stop and clear the activity.
+Leave `--dry-run` on to preview your own telemetry locally. Use a Star Citizen build with the v1 telemetry service. On Linux, run Star Presence on the host, outside the Wine or Proton prefix.
 
-- Drag fields to either of the two Discord lines. You can also select a line and click a field. Drag pills to reorder, use the arrow keys on a focused pill, or use its remove button. Search by name, group or API path.
-- Select a line and choose **Add text** to mix your words with live fields. Drag `Exploring` before **Location** and select **System only** to show `Exploring Stanton`. Click the text or its pencil to edit it. You can repeat text, add punctuation, or use text alone. Adjacent game fields keep their middle-dot separator.
-- **Custom text stays visible when fields are hidden or redacted.** For a label that follows the location privacy setting, use **Location detail > Custom label** instead.
-- The default **Ship** pill shows the vehicle class and role, or on-foot and EVA status. **Location** shows the game's location hierarchy. Unavailable values and empty lines drop out. Discord text is limited to 128 characters per line.
-- Use **Location detail** to choose how much of the path to show. For `Stanton / Crusader / Orison`, **System only** shows `Stanton`, **First two levels** shows `Stanton / Crusader`, and **Nearest place only** shows `Orison`. You can also show three levels, the jurisdiction alone, or a custom label. **Full path** is the default and falls back to jurisdiction when the path is empty.
-- Limits also apply to raw location names and IDs. A custom label replaces the Location pill and suppresses raw place and jurisdiction names and IDs. **Redact** and **Hide** take priority over location detail. Separately chosen fields such as quantum destination can still reveal where you are headed.
-- **Show** displays a value, **Redact** substitutes “Ship redacted” or “Location redacted”, and **Hide** omits it. These controls also cover vehicle name, class, type, manufacturer, seat name, location details and quantum destination. They do not filter other data you choose to add, such as player name, contract text, weapon names or shard ID. Check your preview before sharing.
-- **Save changes** applies the layout and privacy settings to the running app. **Reset layout** restores the two default pills and keeps your privacy choices. Hiding or removing all visible fields clears your activity.
-- Settings are stored in `%APPDATA%\star-presence\settings.json` on Windows or `$XDG_CONFIG_HOME/star-presence/settings.json` on Linux (normally `~/.config/star-presence/settings.json`). The page uses a new loopback URL each time the app starts. Keep this URL private.
+1. In Star Citizen, open **Options → Comms, FOIP, VR & Head Tracking**. Set **Game Telemetry** to **Yes**. Leave **Local Services Access** on **Local Only** and **Game Telemetry Actions** off.
+2. Click **Game Telemetry Passphrase** in the game. In Star Presence, open **Game & Discord**, paste the passphrase, leave **Application ID** blank for local preview, and select **Save and apply**.
+3. Enter the universe. **Live** means the app is receiving game frames. The **Ship** pill follows your role and can switch to `On foot` or `EVA`. The terminal prints changes in preview mode.
 
-## Command-line options
+Star Presence keeps the passphrase in memory and sends it only to the local game service. Paste it again after restarting the app or regenerating the passphrase. A blank passphrase keeps the existing connection.
+
+<details>
+<summary><strong>How the Discord connection works</strong></summary>
+
+Only use Discord output where the transfer is expressly permitted. Without `--dry-run`, Star Presence can send the two rendered lines to Discord desktop as soon as an Application ID and an active game frame are available. Discord can then display the activity to other people according to your account settings. The example values are never sent.
+
+- Use the signed-in Discord desktop client with activity sharing enabled. On Linux, run both apps as the same desktop user. Star Presence checks native, Flatpak and Snap sockets. Browser-only Discord has no local IPC connection.
+- An application at <https://discord.com/developers/applications> supplies the displayed game title and icon. The editor's title and artwork are illustrative. Only the numeric **Application ID** from **General Information** is needed. Never paste a bot token, client secret or account password.
+- Review the layout and privacy settings first. For an authorized session, launch with `--settings` and enter the ID in **Game & Discord**. **Save and apply** also applies layout changes. Look for `Sharing activity on Discord.` in the terminal to confirm the connection.
+- Normal updates are grouped at most once every five seconds. The app clears activity on **Ctrl+C**, when no usable lines remain, on disconnect or after ten seconds without a frame. It reconnects if Discord restarts.
+
+</details>
+
+## Settings and troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The editor didn't open | Run with `--settings` or open the address printed in the terminal. The private URL changes each time the app starts. |
+| The badge still says **Example** | Check **Game Telemetry**, the passphrase and the game build. Some PTU versions omit the service. Look for `sc.game.telemetry.v1.GameTelemetryService` in the channel's `Game.log`. |
+| Authentication failed | Copy the current passphrase again and apply it in **Game & Discord**. The app waits for a replacement before retrying. |
+| A field is missing | Some values only exist while seated, flying or on a contract. FPS and ping may require **Game Telemetry Debug Info**. |
+
+<details>
+<summary><strong>Command-line options and stored data</strong></summary>
 
 | Option | Effect |
 | --- | --- |
-| `--settings` | Open the settings page in the default browser. |
-| `--dry-run` | Print local activity changes without connecting to Discord. Combine with `--settings` to try out a layout. |
-| `--app-id ID` | Override the saved ID for this run. The `DISCORD_APPLICATION_ID` environment variable also works. |
-| `--port PORT` | Change the game telemetry port. The default is 2942 on 127.0.0.1. |
+| `--settings` | Open the local editor in the default browser. |
+| `--dry-run` | Print activity changes locally and disable Discord output for this run. |
+| `--app-id ID` | Override the saved Discord Application ID. The environment variable `DISCORD_APPLICATION_ID` also works. |
+| `--port PORT` | Change the game service port. The default is `127.0.0.1:2942`. |
 
-## Troubleshooting
+The settings file contains your layout, typed text, privacy choices and any saved Application ID. Quit and delete it to start fresh.
 
-The preview displays examples while telemetry is unavailable. Some PTU builds disable the service or omit individual fields. Check the channel's `Game.log` for registration of `sc.game.telemetry.v1.GameTelemetryService`. This app calls only `TelemetryStream`. It needs no game actions, inbound firewall rules or remote telemetry access.
+- Windows: `%APPDATA%\star-presence\settings.json`
+- Linux: `$XDG_CONFIG_HOME/star-presence/settings.json`, normally `~/.config/star-presence/settings.json`
 
-If Discord restarts, the app reconnects. Changes are combined into at most one normal update every five seconds. Leaving the game, losing the stream or receiving no frame for ten seconds clears the activity. If the wrong activity appears, check Discord's activity privacy and registered games settings.
+Star Presence keeps the latest telemetry in memory and writes no telemetry history. Terminal scrollback can retain preview output. Keep your settings URL private because it grants access to the editor. Discord handles data it receives under its own policy at <https://discord.com/privacy>.
 
-## Development
+</details>
 
-Run `cargo test --locked`, `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`. On Linux, run `uv run tests/bridge.py target/release/star-presence` after building. It starts a local test stream and a simulated Discord client with isolated settings.
+## Build from source
 
-The field picker follows the read-only schema in `proto/telemetry.proto`. The current snapshot covers 179 individual fields plus the Ship and Location shortcuts. CIG documents authentication at <https://github.com/cig-oss/starcitizen-sdk/blob/main/docs/telemetry-service.md#passphrase> and shows how StarDeck reads the first and last places at <https://github.com/cig-oss/sc-stardeck-plugin/blob/main/crates/sc-field-catalog/src/extract.rs#L74-L101>. Discord describes the activity layout at <https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence>.
+Install stable Rust with Cargo from <https://rustup.rs/>. The build compiles the bundled protobuf schema without a separate `protoc` installation.
+
+```sh
+git clone https://github.com/Garulf/star-presence.git
+cd star-presence
+cargo build --release --locked
+```
+
+Run the [preview command](#try-it-locally) from `target/release`.
+
+<details>
+<summary><strong>Development and verification</strong></summary>
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+On Linux, run `uv run tests/bridge.py target/release/star-presence` after building. It uses simulated game and Discord endpoints to check updates, privacy, reconnection and clearing. No live accounts are needed.
+
+The picker derives its fields from [the bundled schema](proto/telemetry.proto) for PTU `5.0.205.26720`. New game patches can change which fields are available. The client subscribes only to `TelemetryStream`.
+
+Edit `README.md.j2` and run `readwright render` followed by `readwright check`. Install the Git hooks with `pre-commit install --hook-type pre-commit --hook-type pre-push`.
+
+</details>
+
+## Support and credits
+
+For help or privacy questions, contact the maintainer at <https://github.com/Garulf/star-presence/issues>. Issues are public. Leave out your settings URL, passphrase, player identifiers and unedited logs.
+
+Star Presence is an independent community project. Neither Roberts Space Industries nor Cloud Imperium Games endorses or supports it. See [telemetry sources and notices](proto/NOTICE.md).
+
+- CIG telemetry setup and authentication · <https://github.com/cig-oss/starcitizen-sdk/blob/main/docs/telemetry-service.md>
+- CIG integration and data rules · <https://github.com/cig-oss/starcitizen-sdk/blob/main/LICENSE>
+- StarDeck field extraction · <https://github.com/cig-oss/sc-stardeck-plugin/blob/main/crates/sc-field-catalog/src/extract.rs#L74-L101>
+- Discord Rich Presence · <https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence>
 {% endblock %}
 {% block contributing %}{% endblock %}
 {% block license %}{% endblock %}
