@@ -4,16 +4,17 @@
 </p>
 <h1 align="center">Star Presence</h1>
 <p align="center">
-  Build a two-line Discord Rich Presence for Star Citizen on Windows and Linux.
+  A Windows and Linux system tray app for Star Citizen Discord Rich Presence.
 </p>
 <p align="center">
   <a href="#try-it-locally">Get started</a> ·
+  <a href="#use-the-tray-menu">Tray menu</a> ·
   <a href="#make-it-yours">Layout editor</a> ·
   <a href="#control-what-people-see">Privacy</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
-Start with your ship and location. Drag in shields, speed or fuel, then type directly on either line. The preview updates as you type. The editor runs locally in your browser, so you can try it with sample data before you launch the game.
+Start with your ship and location. Drag in shields, speed or fuel, then type directly on either line. Right-click the tray icon to redact or hide your ship and location while you play. The editor runs locally in your browser, so you can try it with sample data before you launch the game.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/settings-dark.png">
@@ -49,7 +50,25 @@ chmod +x ./star-presence
 ./star-presence --dry-run --settings
 ```
 
-The browser opens to **Rich Presence**. The **Example** badge means you can try the editor without a game, Discord account or passphrase. The green playtime is an example and disappears when live telemetry arrives. Star Presence sends no timer to Discord. Keep the terminal open while you edit. Press **Ctrl+C** to quit.
+The browser opens to **Rich Presence**. The **Example** badge means you can try the editor without a game, Discord account or passphrase. The green playtime is an example and disappears when live telemetry arrives. Star Presence sends no timer to Discord.
+
+## Use the tray menu
+
+Close the browser tab when you're done editing. Star Presence keeps running. Right-click the purple star in the Windows notification area or Linux desktop panel.
+
+| Menu item | What it does |
+| --- | --- |
+| **Open settings** | Reopen the local editor. |
+| **Redact both** | Replace visible ship and location values with `Ship redacted` and `Location redacted`. |
+| **Hide both** | Remove ship and location values. If no text or fields remain, clear the Discord activity. |
+| **Ship** or **Location** | Choose **Show**, **Redact** or **Hide** independently. A check mark shows the current choice. |
+| **Quit** | Clear the activity and exit Star Presence. |
+
+Tray choices save immediately and carry over to the next launch. An open editor picks up both privacy choices while keeping your other edits. **Typed text and unrelated fields stay visible** even with **Hide both**. Use **Quit** to stop sharing everything.
+
+On Windows, look under the taskbar's hidden icons if needed. Starting the executable from Explorer runs it without a console. The preview commands above use `--dry-run` to disable Discord output for that session.
+
+On Linux, use a desktop panel with StatusNotifierItem support. If there's no compatible tray, Star Presence prints the settings address and keeps running in the terminal. Use **Ctrl+C** to quit. You can also start with `--no-tray` to skip the tray entirely.
 
 ## Make it yours
 
@@ -112,7 +131,7 @@ Only use Discord output where the transfer is expressly permitted. Without `--dr
 - Use the signed-in Discord desktop client with activity sharing enabled. On Linux, run both apps as the same desktop user. Star Presence checks native, Flatpak and Snap sockets. Browser-only Discord has no local IPC connection.
 - An application at <https://discord.com/developers/applications> supplies the displayed game title and icon. The editor's title and artwork are illustrative. Only the numeric **Application ID** from **General Information** is needed. Never paste a bot token, client secret or account password.
 - Review the layout and privacy settings first. For an authorized session, launch with `--settings` and enter the ID in **Game & Discord**. **Save and apply** also applies layout changes. Look for `Sharing activity on Discord.` in the terminal to confirm the connection.
-- Normal updates are grouped at most once every five seconds. The app clears activity on **Ctrl+C**, when no usable lines remain, on disconnect or after ten seconds without a frame. It reconnects if Discord restarts.
+- Normal updates are grouped at most once every five seconds. Ship and location visibility changes bypass that delay. The app clears activity on **Quit** or **Ctrl+C**, when no usable lines remain, on disconnect or after ten seconds without a frame. It reconnects if Discord restarts.
 
 </details>
 
@@ -120,7 +139,9 @@ Only use Discord output where the transfer is expressly permitted. Without `--dr
 
 | Symptom | What to check |
 | --- | --- |
-| The editor didn't open | Run with `--settings` or open the address printed in the terminal. The private URL changes each time the app starts. |
+| The editor didn't open | Right-click the tray icon and choose **Open settings**, or open the address printed in the terminal. The private URL changes each time the app starts. |
+| Star Presence is already running | Only one copy can use your settings at a time. Use the existing tray icon or quit the first copy before changing launch options. |
+| **Location → Show** opens the editor | A custom location needs a label. Enter one and save, or choose another location detail level. Your current privacy setting stays in place until you save. |
 | The badge still says **Example** | Check **Game Telemetry**, the passphrase and the game build. Some PTU versions omit the service. Look for `sc.game.telemetry.v1.GameTelemetryService` in the channel's `Game.log`. |
 | Authentication failed | Copy the current passphrase again and apply it in **Game & Discord**. The app waits for a replacement before retrying. |
 | A field is missing | Some values only exist while seated, flying or on a contract. FPS and ping may require **Game Telemetry Debug Info**. |
@@ -131,6 +152,7 @@ Only use Discord output where the transfer is expressly permitted. Without `--dr
 | Option | Effect |
 | --- | --- |
 | `--settings` | Open the local editor in the default browser. |
+| `--no-tray` | Run in a terminal without creating a tray icon. |
 | `--dry-run` | Print activity changes locally and disable Discord output for this run. |
 | `--app-id ID` | Override the saved Discord Application ID. The environment variable `DISCORD_APPLICATION_ID` also works. |
 | `--port PORT` | Change the game service port. The default is `127.0.0.1:2942`. |
@@ -165,17 +187,18 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-On Linux, run the integration tests after building. They use simulated game and Discord endpoints, an isolated settings directory and headless Chromium. No live accounts are needed.
+On Linux, run the integration tests after building. They use simulated game and Discord endpoints, an isolated settings directory, a private session bus with a test tray host and headless Chromium. Install `dbus-daemon` for the tray test. No live accounts are needed.
 
 ```sh
 uv run tests/bridge.py target/release/star-presence
+uv run tests/tray.py target/release/star-presence
 uv run --with-requirements tests/settings_ui.py playwright install --with-deps --only-shell chromium
 uv run tests/settings_ui.py target/release/star-presence
 ```
 
 The editor test checks system and manual themes, privacy, drag-and-drop, typing and editing on both lines, settings after restart and a narrow screen. Add `--screenshots assets/screenshots` to the last command to refresh all four screenshots.
 
-GitHub Actions runs formatting, Clippy and Rust tests on Windows and Linux for pushes and pull requests. Linux also runs the integration tests. To publish a release, push an annotated tag such as `v0.4.0` matching the package version. Once both platforms pass, the workflow publishes their tested archives and `SHA256SUMS`, using the tag message as release notes.
+GitHub Actions runs formatting, Clippy and Rust tests on Windows and Linux for pushes and pull requests. Linux also runs the integration tests. To publish a release, push an annotated tag such as `v0.5.0` matching the package version. Once both platforms pass, the workflow publishes their tested archives and `SHA256SUMS`, using the tag message as release notes.
 
 The picker derives its fields from [the bundled schema](proto/telemetry.proto) for PTU `5.0.205.26720`. New game patches can change which fields are available. The client subscribes only to `TelemetryStream`.
 
