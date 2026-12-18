@@ -192,10 +192,7 @@ pub fn values(frame: &Frame, ids: &[&str], detail: LocationDetail) -> HashMap<St
         let mut parts = Vec::new();
         collect_values(&message, &field.path, &field.id, detail, &mut parts);
         if !parts.is_empty() {
-            result.insert(
-                field.id.clone(),
-                format!("{} {}", field.label, parts.join(", ")),
-            );
+            result.insert(field.id.clone(), parts.join(", "));
         }
     }
     result
@@ -347,8 +344,8 @@ mod tests {
         };
         let ids = ["weapons.weapons.name", "vehicle.state.shields.faces"];
         let fields = values(&frame, &ids, LocationDetail::Full);
-        assert_eq!(fields[ids[0]], "Weapon names Laser, Cannon");
-        assert_eq!(fields[ids[1]], "Shield faces 100%, 50%");
+        assert_eq!(fields[ids[0]], "Laser, Cannon");
+        assert_eq!(fields[ids[1]], "100%, 50%");
     }
 
     #[test]
@@ -391,9 +388,9 @@ mod tests {
         ];
         let fields = values(&frame, &ids, LocationDetail::Full);
         assert_eq!(fields.len(), 4);
-        assert_eq!(fields[ids[0]], "Locomotion EVA");
-        assert_eq!(fields[ids[1]], "Speed 32 m/s");
-        assert_eq!(fields[ids[2]], "Hydrogen fuel 78%");
-        assert_eq!(fields[ids[3]], "CrimeStat 0");
+        assert_eq!(fields[ids[0]], "EVA");
+        assert_eq!(fields[ids[1]], "32 m/s");
+        assert_eq!(fields[ids[2]], "78%");
+        assert_eq!(fields[ids[3]], "0");
     }
 }

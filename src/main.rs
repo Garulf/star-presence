@@ -1,4 +1,5 @@
 mod discord;
+mod example;
 mod fields;
 mod presence;
 mod publisher;

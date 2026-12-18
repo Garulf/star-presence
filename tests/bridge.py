@@ -103,11 +103,14 @@ async def exercise(binary, root, port, game, peers):
         await expect_activity(second, process.pid, {**SWAPPED, "details": "Stanton"})
         await asyncio.to_thread(
             change_layout, url, location_detail="first",
-            lines=[[{"text": "Exploring"}, "location"], ["ship", {"text": "today"}]],
+            lines=[
+                [{"text": "Exploring"}, "location"],
+                ["ship", {"text": "with"}, "actor.state.player_name"],
+            ],
         )
         await expect_activity(
             second, process.pid,
-            {"type": 0, "details": "Exploring Stanton", "state": "Piloting MISC Prospector today"},
+            {"type": 0, "details": "Exploring Stanton", "state": "Piloting MISC Prospector with Pilot"},
         )
         await asyncio.to_thread(
             change_layout, url, location_detail="first", location_visibility="redact",

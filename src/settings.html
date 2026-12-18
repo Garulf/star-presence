@@ -306,16 +306,11 @@ const categories = {
   Popular: [], Ship: ['vehicle'], Pilot: ['actor'], Weapons: ['weapons','turret'],
   Game: ['game','header'], Other: ['events','force_feedback'], All: []
 };
-const examples = {
-  Ship: 'Piloting MISC Prospector', Location: 'Stanton / Crusader / Orison',
-  Speed: 'Speed 246 m/s', Altitude: 'Altitude 1,840 m', Shields: 'Shields 98%',
-  'Quantum fuel': 'Quantum fuel 82%', 'Hydrogen fuel': 'Hydrogen fuel 91%',
-  'Hull health': 'Hull health 100%', 'Master mode': 'Master mode SCM', 'Crew role': 'Crew role Pilot',
-  'Quantum travel': 'Quantum travel Idle', CrimeStat: 'CrimeStat 0',
-  Health: 'Health 98', Oxygen: 'Oxygen 100', 'Heart rate': 'Heart rate 72 bpm',
-  'Game mode': 'Game mode PU', FPS: 'FPS 65', Ping: 'Ping 32 ms', 'Player name': 'Player name Pilot'
-};
-const popular = Object.keys(examples);
+const popular = [
+  'Ship', 'Location', 'Speed', 'Altitude', 'Shields', 'Quantum fuel', 'Hydrogen fuel',
+  'Hull health', 'Master mode', 'Crew role', 'Quantum travel', 'CrimeStat', 'Health',
+  'Oxygen', 'Heart rate', 'Game mode', 'FPS', 'Ping', 'Player name'
+];
 const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
 function button(name, cls, action) {
   const b = document.createElement('button');
@@ -512,47 +507,6 @@ function render() {
   renderFields();
   preview();
 }
-function example() {
-  const redacted = new Set();
-  const path = examples.Location.split(' / ');
-  const levels = {
-    full:path, first:path.slice(0,1), first_two:path.slice(0,2), first_three:path.slice(0,3),
-    last:path.slice(-1), jurisdiction:[], custom:[]
-  }[config.location_detail];
-  function value(id) {
-    if (typeof id !== 'string') return id.text.trim();
-    const field = byId.get(id);
-    const kind = field.privacy;
-    if (kind && config[kind + '_visibility'] === 'hide') return '';
-    if (kind && config[kind + '_visibility'] === 'redact') {
-      if (redacted.has(kind)) return '';
-      redacted.add(kind);
-      return kind === 'ship' ? 'Ship redacted' : 'Location redacted';
-    }
-    if (id === 'location') {
-      if (config.location_detail === 'custom') return config.location_text.trim().replace(/\s+/g, ' ');
-      return config.location_detail === 'jurisdiction' ? 'UEE' : levels.join(' / ');
-    }
-    if (id.startsWith('actor.state.location.hierarchy.')) {
-      return levels.length ? field.label + ' ' + levels.join(', ') : '';
-    }
-    if (id.startsWith('actor.state.location.jurisdiction.') && config.location_detail === 'custom') return '';
-    return examples[field.label] || field.label;
-  }
-  return config.lines.map(line => {
-    let result = '', previousField = false;
-    for (const item of line) {
-      const part = value(item);
-      if (!part) continue;
-      const isField = typeof item === 'string';
-      if (previousField && isField) result += ' · ';
-      else if (result && !',.!?:;)]}'.includes(part[0]) && !'([{'.includes(result.at(-1))) result += ' ';
-      result += part;
-      previousField = isField;
-    }
-    return Array.from(result).length >= 2 ? result : '';
-  }).filter(Boolean);
-}
 async function request(route, data, method='POST') {
   const r = await fetch(route, data ? {
     method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
@@ -569,7 +523,7 @@ function showPreview(source, lines, caption, empty = 'No activity to share') {
   $('empty-preview').textContent = empty;
   $('elapsed').hidden = !lines.length || source !== 'Example';
   for (const [index, id] of ['details', 'state'].entries()) {
-    const value = Array.from(lines[index] || '').slice(0,128).join('');
+    const value = lines[index] || '';
     $(id).textContent = $(id).title = value;
   }
 }
@@ -585,7 +539,7 @@ async function preview() {
   try {
     const {live, activity} = await request('preview', {...config, app_id:null});
     if (serial !== revision) return;
-    const lines = live ? [activity?.details, activity?.state].filter(Boolean) : example();
+    const lines = [activity?.details, activity?.state].filter(Boolean);
     showPreview(live ? 'Live' : 'Example', lines, !lines.length ? 'No visible fields available' :
       live ? 'Using local game data' : 'Sample values until telemetry is available');
   } catch {

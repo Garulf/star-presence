@@ -98,7 +98,7 @@ def check_privacy(page):
 
 def customize_layout(page):
     page.get_by_role("button", name="Shields", exact=True).drag_to(page.locator(".drop").first)
-    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector · Shields 98%")
+    expect(page.locator("#details")).to_have_text("Piloting MISC Prospector · 98%")
     page.get_by_role("button", name="Line 2", exact=True).click()
     page.locator("#add-text").click()
     page.locator("#text-input").fill("Exploring")

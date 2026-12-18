@@ -1,6 +1,6 @@
 [package]
 name = "star-presence"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "Show your Star Citizen location and ship in Discord Rich Presence"
 publish = false

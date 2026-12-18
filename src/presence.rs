@@ -89,7 +89,7 @@ fn compose_line(pills: &[Pill], mut render: impl FnMut(&str) -> Option<String>) 
         previous_field = is_field;
     }
     let line = discord_text(line);
-    (line.chars().count() >= 2).then_some(line)
+    (!line.is_empty()).then_some(line)
 }
 
 fn ship(frame: &Frame, actor: Option<&ActorState>) -> Option<String> {
@@ -213,6 +213,21 @@ mod tests {
             compose_line(&[text("Off duty"), "location".into()], |_| None).as_deref(),
             Some("Off duty")
         );
+    }
+
+    #[test]
+    fn keeps_single_character_values_and_literal_text() {
+        let settings = Settings {
+            lines: [
+                vec!["actor.state.crime_stat".into()],
+                vec![Pill::Text { text: "X".into() }],
+            ],
+            ..Default::default()
+        };
+        let frame = player(ActorState::default());
+        let view = Presence::from_frame(&frame, &settings).unwrap();
+        assert_eq!(view.details, "0");
+        assert_eq!(view.state.as_deref(), Some("X"));
     }
 
     #[test]
@@ -408,10 +423,7 @@ mod tests {
         };
         let view = Presence::from_frame(&frame, &settings).unwrap();
         assert_eq!(view.details, "Stanton");
-        assert_eq!(
-            view.state.as_deref(),
-            Some("Location names Stanton · Location IDs stanton")
-        );
+        assert_eq!(view.state.as_deref(), Some("Stanton · stanton"));
         settings.location_detail = LocationDetail::Custom;
         settings.location_text = " On  patrol ".into();
         settings.lines[1].push("actor.state.location.jurisdiction.display_name".into());

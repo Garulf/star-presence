@@ -16,7 +16,7 @@ use tokio::{
 };
 
 use crate::{
-    fields,
+    example, fields,
     presence::Presence,
     settings::Settings,
     telemetry::{self, Authorization, Frame},
@@ -131,9 +131,10 @@ async fn preview(
 ) -> Result<Json<Value>, HttpError> {
     validate(&settings)?;
     let frame = app.frame.borrow();
-    let activity = frame
-        .as_ref()
-        .and_then(|f| Presence::from_frame(f, &settings));
+    let activity = Presence::from_frame(
+        frame.as_ref().unwrap_or_else(|| example::frame()),
+        &settings,
+    );
     Ok(Json(json!({"live": frame.is_some(), "activity": activity})))
 }
 
@@ -239,7 +240,13 @@ mod tests {
             let response = request(&url, "POST", "preview", "", &body).await;
             let preview: Value =
                 serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
-            assert_eq!(preview, json!({"live":live, "activity":null}));
+            assert_eq!(preview["live"], live);
+            if live {
+                assert!(preview["activity"].is_null());
+            } else {
+                assert_eq!(preview["activity"]["details"], "Piloting MISC Prospector");
+                assert_eq!(preview["activity"]["state"], "Stanton / Crusader / Orison");
+            }
         }
         assert!(!rx.has_changed().unwrap());
         assert!(!path.exists());
